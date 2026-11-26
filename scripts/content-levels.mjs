@@ -58,6 +58,7 @@ const clips = rows
     youtube_url: String(r.get('youtube_url') || '').trim(),
     start_sec: String(r.get('start_sec') || '').trim(),
     end_sec: String(r.get('end_sec') || '').trim(),
+    pause_at: String(r.get('pause_at') || '').trim(),
     // scene 은 예전 이름이 context_tag 였다 — 둘 중 있는 쪽을 읽는다
     scene: String(r.get('scene') ?? r.get('context_tag') ?? '').trim(),
     speak: isTrue(r.get('speak_mode')),
@@ -110,6 +111,33 @@ for (const c of clips) {
     fatal.push(`${c.clip_id} (${c.row}행) target_phrase ${n}단어 — 선수가 통째로 말하기 어렵습니다. 핵심만 남기거나 active를 끄세요`);
   } else if (c.speak && n > PHRASE_WARN) {
     warn.push(`${c.clip_id} (${c.row}행) target_phrase ${n}단어 — 코치 설명이면 핵심만 자르는 편이 낫습니다`);
+  }
+}
+
+// ── 1-a. 재생 구간 ──────────────────────────────────────────────
+// 끝이 시작보다 앞서면 영상이 재생되지 않고, 멈춤이 구간 밖이면 말하기가
+// 시작되지 않는다. 숫자(161)와 시계 표기(2:41)를 모두 받는다.
+const toSec = v => {
+  const t = String(v).trim();
+  if (/^\d+(\.\d+)?$/.test(t)) return parseFloat(t);
+  const m = t.match(/^(\d+):(\d+(\.\d+)?)$/);
+  return m ? parseInt(m[1], 10) * 60 + parseFloat(m[2]) : NaN;
+};
+for (const c of clips) {
+  const s0 = toSec(c.start_sec), e0 = toSec(c.end_sec), p0 = toSec(c.pause_at);
+  if (!Number.isFinite(s0) || !Number.isFinite(e0)) {
+    fatal.push(`${c.clip_id} (${c.row}행) 구간을 읽을 수 없습니다: start="${c.start_sec}" end="${c.end_sec}"`);
+    continue;
+  }
+  if (e0 <= s0) {
+    fatal.push(`${c.clip_id} (${c.row}행) 끝(${c.end_sec})이 시작(${c.start_sec})보다 앞섭니다 — 영상이 재생되지 않습니다`);
+    continue;
+  }
+  if (c.speak && Number.isFinite(p0) && (p0 < s0 || p0 > e0)) {
+    fatal.push(`${c.clip_id} (${c.row}행) 멈춤(${c.pause_at})이 구간 ${c.start_sec}~${c.end_sec} 밖입니다`);
+  }
+  if (e0 - s0 > 30) {
+    warn.push(`${c.clip_id} (${c.row}행) 구간이 ${Math.round(e0 - s0)}초 — 쇼츠로는 깁니다`);
   }
 }
 
