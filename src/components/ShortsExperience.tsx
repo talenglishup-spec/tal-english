@@ -44,6 +44,7 @@ const PRIVILEGED_FEED_EMAILS = STAFF_EMAILS;
 
 // 관리자가 "일반 유저 시점"으로 보고 있는지 (브라우저에 유지)
 const PREVIEW_AS_USER_KEY = 'tal_preview_as_user';
+const HANDS_FREE_KEY = 'tal_hands_free';
 
 /**
  * 이 브라우저가 실제로 녹음할 수 있는 포맷을 고른다.
@@ -195,9 +196,21 @@ export default function ShortsPage() {
   const [spokenDone, setSpokenDone] = useState<Record<string, boolean>>({});
 
   // 핸즈프리: 합격 후 자동으로 다음 클립으로 넘어감
+  // 선택을 localStorage에 유지한다. 앱을 다시 열 때마다 OFF로 돌아가면 쓰는
+  // 선수가 매 세션 다시 눌러야 해서, 실제로 쓰이는지조차 알 수 없었다.
   const [handsFree, setHandsFree] = useState<boolean>(false);
   const handsFreeRef = useRef(false);
   useEffect(() => { handsFreeRef.current = handsFree; }, [handsFree]);
+  useEffect(() => {
+    try { setHandsFree(localStorage.getItem(HANDS_FREE_KEY) === '1'); } catch (e) {}
+  }, []);
+  const toggleHandsFree = () => {
+    setHandsFree(prev => {
+      const next = !prev;
+      try { localStorage.setItem(HANDS_FREE_KEY, next ? '1' : '0'); } catch (e) {}
+      return next;
+    });
+  };
 
   // ⑥ 연속 학습 카운트다운 (오늘 스픽 활성 시청 누적초 → 일일 목표)
   const [dailyStudied, setDailyStudied] = useState<number>(0);
@@ -2004,7 +2017,7 @@ export default function ShortsPage() {
                     <button
                       type="button"
                       className={`${styles.handsFreeBtn} ${handsFree ? styles.handsFreeOn : ''}`}
-                      onClick={() => setHandsFree(v => !v)}
+                      onClick={toggleHandsFree}
                     >
                       핸즈프리 {handsFree ? 'ON' : 'OFF'}
                     </button>
