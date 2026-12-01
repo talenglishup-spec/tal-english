@@ -128,7 +128,6 @@ export default function GuideDocent({ embedded = false }: { embedded?: boolean }
           <div className={styles.guidePlaceholder}>
             <span className={styles.guidePlaceholderIcon}>🎬</span>
             <span>가이드 영상 준비 중</span>
-            <span className={styles.guidePlaceholderSub}>곧 AI 코치 영상이 올라옵니다</span>
           </div>
         )}
       </div>
