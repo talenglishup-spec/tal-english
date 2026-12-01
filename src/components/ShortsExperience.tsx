@@ -76,7 +76,12 @@ function pickRecordingFormat(): { mimeType: string; ext: string } | null {
 //   recording : 마이크 녹음 중
 //   review    : 녹음 완료 → 내 발음 듣기 / 모범 답안 듣기 / 넘어가기
 type SpeakStage = 'armed' | 'recording' | 'review';
-const REC_MAX_SEC = 12; // 녹음 안전 상한 (자동 종료)
+// 녹음 종료 — 평소엔 "말이 끝나면" 무음 감지로 끊고, 안 되면 상한으로 끊는다.
+// 예전에는 상한(12초)만 있었다. 2단어를 2초에 말하고 10초를 기다리게 되니
+// 선수들이 "채점이 안 된다"고 느꼈다(체험단 1일차: 마이크 21 → 녹음완료 11).
+const REC_MAX_SEC = 8;        // 안전 상한 — 시끄러운 곳에서 무음 감지가 못 끊을 때
+const REC_MIN_MS = 1500;      // 최소 녹음 — 누르자마자 끊기는 것 방지
+const REC_SILENCE_MS = 1200;  // 말이 끝나고 이만큼 조용하면 종료
 
 // ⑥ 연속 학습: 오늘의 스픽 훈련 목표 시청 시간(초)
 const DAILY_GOAL_SEC = 120;
@@ -130,6 +135,42 @@ export default function ShortsPage() {
   const [myStats, setMyStats] = useState<any>(null);
   const [myLoading, setMyLoading] = useState<boolean>(false);
   const [shareMsg, setShareMsg] = useState<string>('');
+  // ── 자동 갱신 ──────────────────────────────────────────────
+  // 이미 앱을 열어 둔 선수에게는 새 배포가 닿지 않는다. 다른 앱을 보다
+  // 돌아오는 순간(어차피 흐름이 끊긴 때)에 배포가 바뀌었는지 보고 조용히
+  // 다시 읽는다. 계속 보고 있는 중에는 건드리지 않는다 — 화면이 갑자기
+  // 깜빡이는 쪽이 더 나쁘다.
+  const appVersionRef = useRef<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const readVersion = async (): Promise<string | null> => {
+      try {
+        const r = await fetch('/api/version', { cache: 'no-store' });
+        if (!r.ok) return null;
+        const j = await r.json();
+        return typeof j?.v === 'string' ? j.v : null;
+      } catch (e) { return null; }
+    };
+
+    (async () => {
+      const v = await readVersion();
+      if (alive && v) appVersionRef.current = v;
+    })();
+
+    const onVisible = async () => {
+      if (document.visibilityState !== 'visible') return;
+      // 말하는 중에는 절대 새로고침하지 않는다 — 녹음과 채점이 통째로 날아간다.
+      if (mediaRecorderRef.current) return;
+      if (Object.values(speakStageRef.current).some(Boolean)) return;
+      const v = await readVersion();
+      if (!alive || !v || !appVersionRef.current) return;
+      if (v !== appVersionRef.current) window.location.reload();
+    };
+
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { alive = false; document.removeEventListener('visibilitychange', onVisible); };
+  }, []);
+
   // 문의하기 — 펼침 상태와 기기 한 줄. navigator는 SSR에 없으므로 마운트 후 채운다.
   const [contactOpen, setContactOpen] = useState(false);
   const [deviceLine, setDeviceLine] = useState('');
@@ -348,6 +389,14 @@ export default function ShortsPage() {
 
   // 녹음 관련 Refs
   const streamRef = useRef<MediaStream | null>(null);
+  // 무음 감지 — 녹음 스트림의 음량을 재서 말이 끝나는 순간을 잡는다.
+  const vadRef = useRef<{ ctx: AudioContext; timer: ReturnType<typeof setInterval> } | null>(null);
+  const stopVad = () => {
+    if (!vadRef.current) return;
+    clearInterval(vadRef.current.timer);
+    try { vadRef.current.ctx.close(); } catch (e) {}
+    vadRef.current = null;
+  };
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   // 이번 녹음에 실제로 쓴 포맷 — Blob·업로드 파일명에 그대로 따라가야 한다
   const recordFormatRef = useRef<{ mimeType: string; ext: string } | null>(null);
@@ -1220,6 +1269,7 @@ export default function ShortsPage() {
 
   // 진행 중이던 녹음/타이머/모범답안 재생/오디오를 모두 정리
   const resetSpeakArtifacts = (clipId?: string) => {
+    stopVad();
     if (activeRecordIntervalRef.current) { clearInterval(activeRecordIntervalRef.current); activeRecordIntervalRef.current = null; }
     if (modelWatchRef.current) { clearInterval(modelWatchRef.current); modelWatchRef.current = null; }
     if (modelAudioRef.current) { try { modelAudioRef.current.pause(); } catch (e) {} modelAudioRef.current = null; }
@@ -1290,6 +1340,7 @@ export default function ShortsPage() {
         if (e.data.size > 0) audioChunksRef.current.push(e.data);
       };
       recorder.onstop = () => {
+        stopVad();
         if (streamRef.current) {
           streamRef.current.getTracks().forEach(t => t.stop());
           streamRef.current = null;
@@ -1314,6 +1365,49 @@ export default function ShortsPage() {
       setRecElapsed(0);
       setStage(clipId, 'recording');
 
+      // ── 무음 감지 ────────────────────────────────────────────
+      // 같은 스트림의 음량을 50ms마다 재서 "말이 끝난 순간"에 끊는다.
+      // 임계값을 고정하면 체육관처럼 시끄러운 곳에서 영원히 "말하는 중"이
+      // 되므로, 첫 400ms로 그 자리의 소음 바닥을 재서 기준선을 잡는다.
+      // 실패해도 아래 상한 타이머가 받아 주므로 통째로 try로 감싼다.
+      try {
+        const Ctx: typeof AudioContext =
+          (window as any).AudioContext || (window as any).webkitAudioContext;
+        const ctx = new Ctx();
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 1024;
+        ctx.createMediaStreamSource(stream).connect(analyser);
+        const buf = new Float32Array(analyser.fftSize);
+
+        const startedAt = Date.now();
+        let floorSum = 0, floorN = 0;   // 주변 소음 바닥
+        let spoke = false;              // 발화가 한 번이라도 잡혔는가
+        let lastLoudAt = 0;
+
+        const timer = setInterval(() => {
+          analyser.getFloatTimeDomainData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+          const rms = Math.sqrt(sum / buf.length);
+          const age = Date.now() - startedAt;
+
+          if (age < 400) { floorSum += rms; floorN += 1; return; }  // 소음 바닥 측정
+          const floor = floorN ? floorSum / floorN : 0.005;
+          const threshold = Math.max(floor * 3, 0.015);
+
+          if (rms > threshold) { spoke = true; lastLoudAt = Date.now(); return; }
+          if (!spoke) return;                 // 아직 말을 시작도 안 했다
+          if (age < REC_MIN_MS) return;       // 최소 녹음 시간은 보장
+          if (Date.now() - lastLoudAt >= REC_SILENCE_MS) {
+            stopVad();
+            if (recorder.state !== 'inactive') recorder.stop();
+          }
+        }, 50);
+        vadRef.current = { ctx, timer };
+      } catch (e) {
+        console.warn('[speak] 무음 감지를 쓸 수 없어 상한 타이머로만 끊습니다.', e);
+      }
+
       let elapsed = 0;
       activeRecordIntervalRef.current = setInterval(() => {
         elapsed += 1;
@@ -1321,6 +1415,7 @@ export default function ShortsPage() {
         if (elapsed >= REC_MAX_SEC) {
           clearInterval(activeRecordIntervalRef.current);
           activeRecordIntervalRef.current = null;
+          stopVad();
           if (recorder.state !== 'inactive') recorder.stop();
         }
       }, 1000);
@@ -2310,10 +2405,12 @@ export default function ShortsPage() {
                             >
                               <span className={styles.micStopIcon} />
                             </button>
+                            {/* 올라가는 숫자는 "언제 끝나지?"지만 내려가는 숫자는
+                                "이때까지 말하면 되는구나"로 읽힌다. */}
                             <p className={styles.recordingText}>
-                              녹음 중 {recElapsed}초
+                              듣고 있어요 · {Math.max(0, REC_MAX_SEC - recElapsed)}초
                             </p>
-                            <p className={styles.recordingHint}>다 말했으면 버튼을 누르세요</p>
+                            <p className={styles.recordingHint}>말이 끝나면 자동으로 넘어가요</p>
                           </div>
                         </>
                       )}
