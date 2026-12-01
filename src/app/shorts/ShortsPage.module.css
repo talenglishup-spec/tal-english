@@ -1913,6 +1913,24 @@
   transform: scale(1.05);
 }
 
+/* 이미 통과한 표현의 다른 장면 — Speak 버튼 자리에 대신 놓는다.
+   버튼과 같은 자리·같은 크기라 레이아웃이 흔들리지 않고,
+   "말할 게 없는 이유"를 그 자리에서 알려 준다. */
+.speakDoneChip {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 18px;
+  border-radius: 24px;
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--text-light);
+  font-size: 13px;
+  font-weight: 700;
+  backdrop-filter: blur(8px);
+}
+
 /* muted 자동재생 안내 칩 — 첫 탭 전까지 노출, 탭하면 소리 켜짐.
    투명 배경 + 흰 테두리(phaseBadge와 동일 톤)로 영상 아래 검은 배경에
    가볍게 얹힌다. */

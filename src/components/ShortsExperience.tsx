@@ -373,7 +373,13 @@ export default function ShortsPage() {
   useEffect(() => { activeTabRef.current = activeTab; }, [activeTab]);
   useEffect(() => { speakStageRef.current = speakStage; }, [speakStage]);
   useEffect(() => { spokenDoneRef.current = spokenDone; }, [spokenDone]);
-  useEffect(() => { passedExprRef.current = passedExpressionKeysByLevel(clips, passedClips); }, [clips, passedClips]);
+  // 렌더에서도 읽어야 해서(중복 장면의 Speak 버튼 숨김) ref 대신 memo로 둔다.
+  // ref는 값이 바뀌어도 리렌더를 일으키지 않아 화면이 갱신되지 않는다.
+  const passedExprByLevel = useMemo(
+    () => passedExpressionKeysByLevel(clips, passedClips),
+    [clips, passedClips],
+  );
+  useEffect(() => { passedExprRef.current = passedExprByLevel; }, [passedExprByLevel]);
   useEffect(() => { clipsRef.current = clips; }, [clips]);
 
   // ⑥ 오늘 훈련 활성 시청 누적초 로드 + 1초 틱 (통합 쇼츠 탭 재생 중일 때 증가)
@@ -2174,7 +2180,7 @@ export default function ShortsPage() {
                           {/* 하단 컨트롤러 — Speak 버튼은 컨트롤바 바로 위에 고정 */}
                           <div className={styles.bottomSection}>
 
-                            {speakMode[clip.clip_id] && !speakStage[clip.clip_id] && (
+                            {speakMode[clip.clip_id] && !speakStage[clip.clip_id] && !isExpressionPassedInItsLevel(passedExprByLevel, clip) && (
                               <div className={styles.actionArea}>
                                 <div className={styles.speakHintText}>
                                   🎙️ 지정 시점에서 자동으로 멈추면 말하기가 시작됩니다
@@ -2182,18 +2188,27 @@ export default function ShortsPage() {
                               </div>
                             )}
 
-                            {/* 우하단 스픽 FAB — 누르면 이 영상만 1회성 스픽 모드 */}
+                            {/* 스픽 FAB — 누르면 이 영상만 1회성 스픽 모드.
+                                이 스텝에서 이미 통과한 표현의 다른 장면에는 띄우지 않는다.
+                                그 장면은 멈추지 않도록 설계돼 있어(같은 말을 장면마다 다시
+                                시키면 노출이 아니라 숙제가 된다), 버튼만 남겨 두면 눌러도
+                                아무 일이 없어 "Speak이 안 된다"로 읽힌다(체험단 1일차 실측).
+                                대신 왜 말할 게 없는지 칩으로 알려 준다. */}
                             {isCurrentActive && !speakStage[clip.clip_id] && !speakMode[clip.clip_id] && (
-                              <button
-                                type="button"
-                                className={styles.speakFab}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  enterSpeakMode(clip.clip_id);
-                                }}
-                              >
-                                🎙️ Speak
-                              </button>
+                              isExpressionPassedInItsLevel(passedExprByLevel, clip) ? (
+                                <div className={styles.speakDoneChip}>✓ 통과한 표현 · 듣기만</div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className={styles.speakFab}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    enterSpeakMode(clip.clip_id);
+                                  }}
+                                >
+                                  🎙️ Speak
+                                </button>
+                              )
                             )}
                           </div>
 
