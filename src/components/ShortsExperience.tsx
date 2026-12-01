@@ -2500,7 +2500,10 @@ export default function ShortsPage() {
                   </div>
                   <div className={styles.myName}>{displayName}</div>
                   {email && <div className={styles.myEmail}>{email}</div>}
-                  <span className={styles.mySubBadge}>{sub === 'free' ? '무료 플랜' : sub.toUpperCase()}</span>
+                  {/* 선수가 만나는 화면에 유료 잠금이 없으므로 "무료 플랜"은
+                      묻지도 않은 결제를 떠올리게 할 뿐이다. 유료 상태일 때만
+                      배지를 띄운다. */}
+                  {sub !== 'free' && <span className={styles.mySubBadge}>{sub.toUpperCase()}</span>}
                 </div>
 
                 {myLoading && <div className={styles.myHint}>내 정보를 불러오는 중...</div>}
