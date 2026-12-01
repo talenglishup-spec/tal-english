@@ -143,6 +143,22 @@ export async function POST(req: NextRequest) {
       if (dbError) {
         console.error('[speak-score DB Log Error]:', dbError.message);
       }
+
+      // ── 진단(한시적) — 받아쓰기 두 후보를 따로 남긴다 ──────────────
+      // stt_text에는 "채택된 하나"만 들어가서, 한글 받아쓰기("턴" ←Turn!)가
+      // 나왔을 때 원인을 가릴 수 없다. 두 가지가 섞여 있기 때문이다.
+      //   ① whisper-1도 한글을 쓴다            → 판정 쪽을 손봐야 한다
+      //   ② whisper-1 호출이 실패해 한 개만 온다 → 호출 쪽을 손봐야 한다
+      // 앞의 숫자가 받아온 후보 개수다. 1이 계속 찍히면 ②다.
+      // 원인이 가려지면 이 블록은 지운다.
+      try {
+        await supabase.from('activity_log').insert({
+          player_id: user.id,
+          event: 'stt_pair',
+          tab: `${candidates.length}: ${candidates.map(c => c || '(빈값)').join(' | ')}`.slice(0, 300),
+          source: clip_id,
+        });
+      } catch (e) { /* 진단용이라 실패해도 채점에 영향 없음 */ }
     } else {
       console.warn('[speak-score API] Anonymous session, DB write skipped.');
     }
