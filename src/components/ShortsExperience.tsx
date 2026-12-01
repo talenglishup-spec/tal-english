@@ -130,6 +130,21 @@ export default function ShortsPage() {
   const [myStats, setMyStats] = useState<any>(null);
   const [myLoading, setMyLoading] = useState<boolean>(false);
   const [shareMsg, setShareMsg] = useState<string>('');
+  // 문의하기 — 펼침 상태와 기기 한 줄. navigator는 SSR에 없으므로 마운트 후 채운다.
+  const [contactOpen, setContactOpen] = useState(false);
+  const [deviceLine, setDeviceLine] = useState('');
+  useEffect(() => {
+    try {
+      const ua = navigator.userAgent;
+      const os = /iPhone|iPad|iPod/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : '기타';
+      const browser = /KAKAOTALK/i.test(ua) ? '카카오톡 안'
+        : /CriOS|Chrome/.test(ua) ? 'Chrome'
+        : /Safari/.test(ua) ? 'Safari' : '기타';
+      const installed = window.matchMedia?.('(display-mode: standalone)').matches
+        || (navigator as any).standalone === true;
+      setDeviceLine(`${os} · ${browser} · ${installed ? '홈 화면 설치됨' : '브라우저'}`);
+    } catch (e) {}
+  }, []);
   // 스픽 성공한 clip_id 집합 (표현 레벨 계산용)
   const [passedClips, setPassedClips] = useState<Set<string>>(new Set());
   // 도장판(🟡) 판정용: 시도(성공 여부 무관) 이력이 있는 clip_id
@@ -2602,6 +2617,32 @@ export default function ShortsPage() {
 
                   {/* 학습 알림 (웹푸시 · iOS 미설치 시 홈화면 추가 안내) */}
                   <PushSettings playerId={playerId} />
+
+                  {/* 문의하기 — 지금은 안내만 한다. 선수가 "안 돼요"만 전하면
+                      원인을 못 찾으므로, 이 화면을 캡처해 보내면 기기 정보까지
+                      같이 가도록 띄워 둔다. 내용 입력·전송은 다음 단계. */}
+                  <button
+                    type="button"
+                    className={`${styles.myRow} ${styles.myRowQuiet}`}
+                    onClick={() => setContactOpen(v => !v)}
+                    aria-expanded={contactOpen}
+                  >
+                    <span className={styles.myRowLabel}>문의하기</span>
+                    <span className={styles.myRowChevron} aria-hidden="true">{contactOpen ? '⌄' : '›'}</span>
+                  </button>
+
+                  {contactOpen && (
+                    <div className={styles.myHintBox}>
+                      <p className={styles.myHint}>
+                        <b>잘 안 되는 게 있으면 코치님께 말해 주세요.</b><br />
+                        이 화면을 캡처해서 같이 보여주면 원인을 훨씬 빨리 찾습니다.
+                      </p>
+                      <div className={styles.myDeviceInfo}>
+                        <div>{displayName}{email ? ` · ${email}` : ''}</div>
+                        <div>{deviceLine}</div>
+                      </div>
+                    </div>
+                  )}
 
                   <button
                     type="button"

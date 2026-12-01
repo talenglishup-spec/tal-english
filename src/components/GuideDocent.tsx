@@ -36,7 +36,9 @@ export const GUIDE_STEPS: GuideStep[] = [
     //  3) 기록 탭 도장판 — 통과한 표현이 채워지고 레벨이 열린다
     //  4) 매일 훈련하고 성장 — 레벨·연속 스트릭, 마이 탭에서 성장 기록 확인
     // XP·선수 카드는 체험단 동안 화면에서 내렸으므로 안내에서도 뺀다.
-    caption: 'AI 코치가 ① 쇼츠 쉐도잉으로 귀 트기 ② Speak 버튼 발화 훈련(단어별 채점·모범답안 비교) ③ 기록 탭 도장판 채우기 ④ 매일 성장(레벨·스트릭)까지, 앱 사용법 전체를 한 영상으로 안내합니다.',
+    // 영상이 아직 없는 동안에는 설명을 띄우지 않는다 — 없는 것을 약속하는
+    // 문장이 되기 때문이다. 영상이 올라오면 그때 한 줄 다시 넣는다.
+    caption: '',
     videoUrl: '', // TODO: Supabase Storage guide/ 버킷 URL로 교체
   },
 ];
@@ -132,7 +134,7 @@ export default function GuideDocent({ embedded = false }: { embedded?: boolean }
         )}
       </div>
 
-      <p className={styles.guideCaption}>{step.caption}</p>
+      {step.caption && <p className={styles.guideCaption}>{step.caption}</p>}
 
       {multi && (
         <div className={styles.guideNav}>

@@ -1649,6 +1649,26 @@
   margin: var(--sp-2) 0 0;
 }
 
+/* 문의하기 — 펼쳤을 때 안내와 기기 정보. 선수가 이 화면을 캡처해 보내면
+   기종·브라우저·설치 여부가 같이 전달된다(원인 추적의 절반). */
+.myHintBox {
+  padding: var(--sp-3);
+  border-radius: 10px;
+  background: var(--surface-sunken, rgba(127, 127, 127, 0.08));
+}
+.myHintBox .myHint { margin-top: 0; line-height: 1.6; }
+.myDeviceInfo {
+  margin-top: var(--sp-2);
+  padding: var(--sp-2);
+  border-radius: 8px;
+  background: rgba(127, 127, 127, 0.12);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
 /* 카드는 테두리 하나로 구분한다. 그림자는 하단 탭 바에만 남긴다 —
    카드마다 그림자를 주면 전부 떠 보여서 무엇이 중요한지 사라진다. */
 .myCard {
