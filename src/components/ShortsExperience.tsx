@@ -45,6 +45,8 @@ const PRIVILEGED_FEED_EMAILS = STAFF_EMAILS;
 // 관리자가 "일반 유저 시점"으로 보고 있는지 (브라우저에 유지)
 const PREVIEW_AS_USER_KEY = 'tal_preview_as_user';
 const HANDS_FREE_KEY = 'tal_hands_free';
+const SPEAK_HINT_KEY = 'tal_speak_hint_seen';
+const SPEAK_HINT_MS = 8000; // 확인 버튼이 없는 대신 이만큼 뒤 저절로 사라진다
 
 /**
  * 이 브라우저가 실제로 녹음할 수 있는 포맷을 고른다.
@@ -170,6 +172,26 @@ export default function ShortsPage() {
     document.addEventListener('visibilitychange', onVisible);
     return () => { alive = false; document.removeEventListener('visibilitychange', onVisible); };
   }, []);
+
+  // ── 말하기 안내 ────────────────────────────────────────────
+  // 체험단 1일차: 21명이 영상을 평균 23개씩 봤는데 🎙️를 누른 사람은 5명뿐이었다.
+  // 관심이 없는 게 아니라 "눌러야 하는 줄 몰랐다"에 가깝다. 처음 한 번만,
+  // 버튼 바로 위에 띠로 알려 주고 저절로 사라지게 한다(확인 버튼 없음).
+  const [showSpeakHint, setShowSpeakHint] = useState(false);
+  useEffect(() => {
+    try { if (localStorage.getItem(SPEAK_HINT_KEY) !== '1') setShowSpeakHint(true); } catch (e) {}
+  }, []);
+  const dismissSpeakHint = () => {
+    setShowSpeakHint(false);
+    try { localStorage.setItem(SPEAK_HINT_KEY, '1'); } catch (e) {}
+  };
+  // 쇼츠를 실제로 보고 있을 때만 시간을 센다 — 홈 탭에 머무는 동안
+  // 8초가 흘러 버리면 정작 피드에 왔을 때 안내가 없다.
+  useEffect(() => {
+    if (!showSpeakHint || activeTab !== 'shorts') return;
+    const t = setTimeout(dismissSpeakHint, SPEAK_HINT_MS);
+    return () => clearTimeout(t);
+  }, [showSpeakHint, activeTab]);
 
   // 문의하기 — 펼침 상태와 기기 한 줄. navigator는 SSR에 없으므로 마운트 후 채운다.
   const [contactOpen, setContactOpen] = useState(false);
@@ -2293,16 +2315,26 @@ export default function ShortsPage() {
                               isExpressionPassedInItsLevel(passedExprByLevel, clip) ? (
                                 <div className={styles.speakDoneChip}>✓ 통과한 표현 · 듣기만</div>
                               ) : (
-                                <button
-                                  type="button"
-                                  className={styles.speakFab}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    enterSpeakMode(clip.clip_id);
-                                  }}
-                                >
-                                  🎙️ Speak
-                                </button>
+                                <>
+                                  {/* 처음 한 번만 — 버튼 바로 위 띠. 8초 뒤 저절로 사라진다. */}
+                                  {showSpeakHint && (
+                                    <div className={styles.speakCoach}>
+                                      <span aria-hidden="true">👇</span>
+                                      <span><b>🎙️ Speak</b>를 누르면 따라 말할 수 있어요</span>
+                                    </div>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className={`${styles.speakFab} ${showSpeakHint ? styles.speakFabPulse : ''}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      dismissSpeakHint();
+                                      enterSpeakMode(clip.clip_id);
+                                    }}
+                                  >
+                                    🎙️ Speak
+                                  </button>
+                                </>
                               )
                             )}
                           </div>

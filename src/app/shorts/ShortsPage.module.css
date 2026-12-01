@@ -1913,6 +1913,36 @@
   transform: scale(1.05);
 }
 
+/* 말하기 안내 띠 — Speak 버튼 바로 위. 처음 한 번만, 8초 뒤 사라진다.
+   확인 버튼을 두지 않는다(누르는 동작을 하나 더 만들면 그것부터 막힌다). */
+.speakCoach {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 10px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: #FFD84D;
+  color: #1A1A1A;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.45;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+.speakCoach b { font-weight: 800; }
+
+/* 안내가 떠 있는 동안 버튼도 같이 숨 쉰다 — box-shadow만 바꿔 레이아웃은 안 흔든다. */
+.speakFabPulse { animation: speakFabPulse 1.5s ease-out infinite; }
+@keyframes speakFabPulse {
+  0%   { box-shadow: 0 6px 20px rgba(0, 75, 135, 0.2), 0 0 0 0 rgba(255, 216, 77, 0.85); }
+  70%  { box-shadow: 0 6px 20px rgba(0, 75, 135, 0.2), 0 0 0 14px rgba(255, 216, 77, 0); }
+  100% { box-shadow: 0 6px 20px rgba(0, 75, 135, 0.2), 0 0 0 0 rgba(255, 216, 77, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .speakFabPulse { animation: none; box-shadow: 0 0 0 3px rgba(255, 216, 77, 0.9); }
+}
+
 /* 이미 통과한 표현의 다른 장면 — Speak 버튼 자리에 대신 놓는다.
    버튼과 같은 자리·같은 크기라 레이아웃이 흔들리지 않고,
    "말할 게 없는 이유"를 그 자리에서 알려 준다. */
