@@ -46,7 +46,7 @@ const PRIVILEGED_FEED_EMAILS = STAFF_EMAILS;
 const PREVIEW_AS_USER_KEY = 'tal_preview_as_user';
 const HANDS_FREE_KEY = 'tal_hands_free';
 const SPEAK_HINT_KEY = 'tal_speak_hint_seen';
-const SPEAK_HINT_MS = 8000; // 확인 버튼이 없는 대신 이만큼 뒤 저절로 사라진다
+const SPEAK_HINT_MS = 5000; // 확인 버튼이 없는 대신 이만큼 뒤 저절로 사라진다
 
 /**
  * 이 브라우저가 실제로 녹음할 수 있는 포맷을 고른다.
@@ -2316,7 +2316,7 @@ export default function ShortsPage() {
                                 <div className={styles.speakDoneChip}>✓ 통과한 표현 · 듣기만</div>
                               ) : (
                                 <>
-                                  {/* 처음 한 번만 — 버튼 바로 위 띠. 8초 뒤 저절로 사라진다. */}
+                                  {/* 처음 한 번만 — 버튼 바로 위 띠. 5초 뒤 저절로 사라진다. */}
                                   {showSpeakHint && (
                                     <div className={styles.speakCoach}>
                                       <span aria-hidden="true">👇</span>
