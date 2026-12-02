@@ -2414,7 +2414,69 @@
   padding: 5px 12px;
   border-radius: 12px;
   white-space: nowrap;
+  /* 누르면 펼쳐지는 버튼이 됐다 — 기본 버튼 모양만 지우고 생김새는 유지 */
+  border: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
 }
+
+/* 진행 점 — 숫자는 읽어야 알지만 점은 읽지 않아도 들어온다. */
+.progDots { display: inline-flex; gap: 3px; }
+.progDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.35);
+}
+.progDotOn { background: #7BE8A8; }
+.progCaret { font-size: 10px; opacity: 0.8; }
+
+/* 펼친 목록 — 무엇을 했고 무엇이 남았나 */
+.progPanel {
+  margin-top: 7px;
+  padding: 7px 2px;
+  border-radius: 11px;
+  background: rgba(13, 15, 19, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(10px);
+}
+.progItem {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 11px;
+  min-width: 0;
+}
+.progMark { width: 14px; text-align: center; font-size: 12.5px; color: #B9C1CC; }
+.progEn {
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+  flex: none;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.progKr {
+  font-size: 11px;
+  color: #C3CAD4;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 통과한 것은 물러나 보이게 — 남은 것이 눈에 먼저 들어와야 한다 */
+.progItemDone .progMark { color: #5BBE86; }
+.progItemDone .progEn {
+  color: #8A929E;
+  font-weight: 500;
+  text-decoration: line-through;
+  text-decoration-color: rgba(138, 146, 158, 0.6);
+}
+.progItemDone .progKr { color: #8A929E; }
 
 /* 다음 스텝 이동 칩 — 진행 칩과 같은 자리에 서지만 "누르는 것"이라는 걸
    알아볼 수 있어야 해서 색을 반전시키고 살짝 띄운다. */

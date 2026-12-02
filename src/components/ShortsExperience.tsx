@@ -14,7 +14,7 @@ import CollectionBoard from '@/components/CollectionBoard';
 import PushSettings from '@/components/PushSettings';
 import { STAFF_EMAILS } from '@/lib/staff';
 import { splitCaption, captionText } from '@/lib/caption';
-import { sortClipsByLevel, getCurrentLevel, clipsOfLevel, getLevels, isLevelCleared, levelLabel, expressionsOfLevel, levelProgress, getUnlockedLevels, expressionKeyOf, passedExpressionKeysByLevel, isExpressionPassedInItsLevel } from '@/lib/levels';
+import { sortClipsByLevel, getCurrentLevel, clipsOfLevel, getLevels, isLevelCleared, levelLabel, expressionsOfLevel, levelProgress, getUnlockedLevels, expressionKeyOf, passedExpressionKeysByLevel, isExpressionPassedInItsLevel, isExpressionPassed } from '@/lib/levels';
 import { initSessionTracking, trackTabEnter, trackClipView, trackEvent } from '@/lib/track';
 
 // ── 플레이어 아키텍처: 단일 영구 플레이어 ──────────────────────────
@@ -258,6 +258,8 @@ export default function ShortsPage() {
     try { localStorage.setItem('tal_accent', a); } catch (e) {}
   };
   const [isListOpen, setIsListOpen] = useState(false);
+  // 진행 칩 펼침 — 이번 스텝의 표현 목록(무엇을 했고 무엇이 남았나)
+  const [progressOpen, setProgressOpen] = useState(false);
   const [subtitleOn, setSubtitleOn] = useState(true);
   const [selectedClub, setSelectedClub] = useState<'tottenham' | 'mancity' | 'realmadrid'>('tottenham');
 
@@ -2078,11 +2080,29 @@ export default function ShortsPage() {
                       </button>
                     );
                   }
-                  const { done, total } = levelProgress(clips, curLv, passedClips);
+                  // 점으로 보여준다 — 숫자는 읽어야 알고 점은 읽지 않아도
+                  // 들어온다. 체험단 1일차에 "뭘 안 했는지 모르겠다"가
+                  // 나왔는데, 그때도 "3/5 완료"는 이미 떠 있었다.
+                  const groups = expressionsOfLevel(clips, curLv);
                   return (
-                    <div className={styles.levelProgressChip}>
-                      {levelLabel(curLv, clips)} · {done}/{total} 완료
-                    </div>
+                    <button
+                      type="button"
+                      className={styles.levelProgressChip}
+                      onClick={() => setProgressOpen(v => !v)}
+                      aria-expanded={progressOpen}
+                      aria-label={`${levelLabel(curLv, clips)} 진행 상황 ${groups.filter(g => isExpressionPassed(g, passedClips)).length}/${groups.length}`}
+                    >
+                      {levelLabel(curLv, clips)}
+                      <span className={styles.progDots} aria-hidden="true">
+                        {groups.map(g => (
+                          <i
+                            key={g.key}
+                            className={`${styles.progDot} ${isExpressionPassed(g, passedClips) ? styles.progDotOn : ''}`}
+                          />
+                        ))}
+                      </span>
+                      <span className={styles.progCaret} aria-hidden="true">{progressOpen ? '⌃' : '⌄'}</span>
+                    </button>
                   );
                 })()}
                 <div style={{ flex: 1 }} />
@@ -2104,6 +2124,23 @@ export default function ShortsPage() {
                     이상 채우는 건 2차 진입 조건이므로, 그때 이 블록을
                     되살리면 된다(isListOpen state는 그대로 둔다). */}
               </div>
+
+              {/* 진행 칩을 누르면 펼쳐지는 이번 스텝의 표현 목록.
+                  "몇 개 남았나"는 점이 답하고, "어느 것이 남았나"는 여기가 답한다. */}
+              {progressOpen && !isPrivilegedFeed && activeLevel && (
+                <div className={styles.progPanel}>
+                  {expressionsOfLevel(clips, activeLevel).map(g => {
+                    const ok = isExpressionPassed(g, passedClips);
+                    return (
+                      <div key={g.key} className={`${styles.progItem} ${ok ? styles.progItemDone : ''}`}>
+                        <span className={styles.progMark} aria-hidden="true">{ok ? '✓' : '○'}</span>
+                        <span className={styles.progEn}>{g.clip.target_phrase}</span>
+                        <span className={styles.progKr}>{(g.clip as any).translation || ''}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
             )}
 
