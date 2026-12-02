@@ -76,6 +76,116 @@ function joinedEq(a: string, b: string): boolean {
   return a[0] === b[0] && levenshtein(a, b) <= 1;
 }
 
+// ── 한글로 적힌 받아쓰기 ────────────────────────────────────────
+//
+// 주 모델은 language:'en' 과 프롬프트를 무시하고 한국식 발음을 한글로 적는다
+// (실측: Double!→"더블", Drop!→"드롭", Play short→"플레이 슈어트").
+// 지금까지는 whisper가 그날 영문으로 적어줬는지에 운이 달려 있었다 —
+// "더블"은 whisper가 "THE BIRD" 라고 적어서 탈락했다.
+//
+// 그래서 양쪽을 같은 "자음 부류"로 바꿔 비교한다. 한국어가 영어를 받아적을 때
+// 생기는 변형은 거의 전부 체계적이다:
+//   · 받침이 될 수 없는 자음 뒤에 'ㅡ'를 끼운다 (drop→드롭, double→더블)
+//   · v/f 가 없어 ㅂ/ㅍ 로 간다 (over→오버)
+//   · l 과 r 이 한 소리다 (ㄹ)
+//   · 모음 앞이 아닌 r 은 사라진다 (short→슈어트, turn→턴)
+// 모음을 버리고 자음만 부류로 모으면 이 변형이 전부 흡수된다.
+//
+// 느슨해지지 않도록 두 가지를 걸었다: ① 편집거리 없이 완전 일치만,
+// ② 양쪽 다 자음 부류가 2개 이상일 때만. 1개면(Over!→"ㅍ") 아무 소리나
+// 맞아버린다 — 그 경우는 판정을 포기하고 영문 후보에 맡긴다.
+
+const HANGUL = /[가-힣]/;
+
+/**
+ * 초성 19개 순서대로. 평음/격음을 구분한다 — 외래어 표기가 이건 꽤 일관적이다
+ * (drop→드롭, trap→트랩). 합쳐버리면 "트랩"이 Drop! 에 통과한다(실측 설계 오류).
+ * ㅇ은 소리가 없다.
+ */
+const KR_ONSET = ['g','g','n','d','d','r','m','b','b','s','s','','j','j','c','k','t','p','h'];
+/**
+ * 종성 28개 순서대로. 받침에서는 격음이 사라져 구분이 없으므로 합친 부류로 쓴다
+ * (대문자: B=ㅂ/ㅍ, G=ㄱ/ㅋ, D=ㄷ/ㅌ 계열). ㅇ받침은 ng→n.
+ */
+const KR_CODA = ['','G','G','GD','n','nD','n','D','r','rG','rm','rB','rD','rD','rB','r','m','B','BD','D','D','n','D','D','G','D','B','D'];
+
+/** 같은 부류가 잇달아 나오면 하나로 — "매너는"의 ㄴㄴㄴ 같은 것 */
+const collapse = (s: string) => s.replace(/(.)\1+/g, '$1');
+
+/** 한글 음절을 자음 부류 문자열로. 모음은 버린다(끼워 넣은 'ㅡ'가 함께 사라진다) */
+function krClasses(word: string): string {
+  let out = '';
+  for (const ch of word) {
+    const code = ch.charCodeAt(0) - 0xac00;
+    if (code < 0 || code > 11171) continue;
+    out += KR_ONSET[Math.floor(code / 588)];
+    out += KR_CODA[code % 28];
+  }
+  return collapse(out);
+}
+
+const ENG_DIGRAPH: Record<string, string> = { sh: 's', ch: 'c', th: 't', ph: 'p', ck: 'k', qu: 'k', ng: 'n' };
+const ENG_ONSET: Record<string, string> = {
+  b: 'b', v: 'b',             // 한국어에 v 가 없다 — over→오버
+  p: 'p', f: 'p',
+  d: 'd', t: 't',
+  g: 'g', k: 'k', c: 'k', q: 'k',
+  j: 'j', z: 'j',
+  l: 'r', r: 'r',             // ㄹ 한 소리다
+  m: 'm', n: 'n', s: 's', h: 'h',
+};
+/** 끝 자음이 받침으로 갈 때의 부류 — 없으면 받침형을 만들지 않는다 */
+const ENG_CODA: Record<string, string> = {
+  b: 'B', p: 'B', g: 'G', k: 'G', d: 'D', t: 'D', m: 'm', n: 'n', r: 'r',
+};
+
+/**
+ * 영어 단어를 같은 자음 부류 문자열들로. 변이형이 여럿인 이유:
+ *  · 모음이 뒤따르지 않는 r/l 은 한국어 표기에서 사라진다 (short→슈어트, turn→턴)
+ *  · 끝 자음은 받침이 되거나(drop→드롭, ㅂ받침) 'ㅡ'를 달고 초성이 된다(short→슈어트)
+ */
+function engClasses(raw: string): string[] {
+  // 끝의 묵음 e — "double"의 l 을 끝 자음으로 보게 한다
+  const word = raw.length > 2 && raw.endsWith('e') ? raw.slice(0, -1) : raw;
+  let full = '', dropped = '';
+  let lastOnset = '';  // 끝 자음의 초성형
+  for (let i = 0; i < word.length; i++) {
+    let cls = ENG_DIGRAPH[word.slice(i, i + 2)];
+    if (cls) i++;
+    else cls = ENG_ONSET[word[i]] ?? ''; // 모음·w·y는 버린다
+    if (!cls) continue;
+    const next = word[i + 1];
+    lastOnset = next === undefined ? cls : '';
+    full += cls;
+    if (cls === 'r' && !(next && /[aeiou]/.test(next))) continue;
+    dropped += cls;
+  }
+  const out = new Set<string>();
+  for (const base of [full, dropped]) {
+    if (!base) continue;
+    out.add(collapse(base));
+    // 끝 자음을 받침형으로 바꾼 변이형
+    const coda = ENG_CODA[lastOnset];
+    if (coda && base.endsWith(lastOnset)) out.add(collapse(base.slice(0, -lastOnset.length) + coda));
+  }
+  return [...out];
+}
+
+/** 자음 부류가 이보다 적으면 한글만으로는 판정하지 않는다 */
+const KR_MIN_CLASSES = 2;
+
+/** 한글로 적힌 받아쓰기가 목표 단어와 같은 말인가 — 완전 일치만 */
+function krEq(targetWord: string, krWord: string): boolean {
+  const k = krClasses(krWord);
+  if (k.length < KR_MIN_CLASSES) return false;
+  const variants = engClasses(targetWord);
+  if (!variants.length || variants[0].length < KR_MIN_CLASSES) return false;
+  return variants.includes(k);
+}
+
+/** 받아쓴 단어 — 한글은 지우지 않고 남긴다(normWord는 영문 전용) */
+const normSpoken = (w: string) => w.toLowerCase().replace(/[^a-z0-9가-힣]/g, '');
+
 export type WordMark = { w: string; ok: boolean };
 
 /**
@@ -85,19 +195,21 @@ export type WordMark = { w: string; ok: boolean };
 export function wordDiff(target: string, spoken: string): WordMark[] {
   const targetWords = target.split(/\s+/).filter(Boolean);
   const t = targetWords.map(normWord);
-  const s = spoken.split(/\s+/).map(normWord).filter(Boolean);
+  const s = spoken.split(/\s+/).map(normSpoken).filter(Boolean);
+  // 받아쓴 단어가 한글이면 자음 부류로, 영문이면 철자로 비교한다
+  const same = (tw: string, sw: string) => (HANGUL.test(sw) ? krEq(tw, sw) : fuzzyEq(tw, sw));
   const n = t.length;
   const m = s.length;
   const dp: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
-      dp[i][j] = fuzzyEq(t[i], s[j]) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      dp[i][j] = same(t[i], s[j]) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
     }
   }
   const ok = new Array(n).fill(false);
   let i = 0, j = 0;
   while (i < n && j < m) {
-    if (fuzzyEq(t[i], s[j])) { ok[i] = true; i++; j++; }
+    if (same(t[i], s[j])) { ok[i] = true; i++; j++; }
     else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
     else j++;
   }
@@ -112,7 +224,8 @@ export function wordDiff(target: string, spoken: string): WordMark[] {
   // 전체를 이어 붙이면 길이가 안 맞는다 — 그래서 단어 하나하나와도 맞춰 본다.
   if (n > 1 && !ok.every(Boolean)) {
     const tJoined = t.join('');
-    if (tJoined && (s.some(w => joinedEq(tJoined, w)) || joinedEq(tJoined, s.join('')))) {
+    const joinedSame = (tj: string, sw: string) => (HANGUL.test(sw) ? krEq(tj, sw) : joinedEq(tj, sw));
+    if (tJoined && (s.some(w => joinedSame(tJoined, w)) || joinedSame(tJoined, s.join('')))) {
       return targetWords.map(w => ({ w, ok: true }));
     }
   }
@@ -147,11 +260,16 @@ export function judgeTranscript(target: string, transcript: string): Judgement {
 
 /**
  * 같은 녹음을 여러 STT가 받아쓴 후보 중 목표와 가장 잘 맞는 판정을 고른다.
- * 동점이면 앞(주 모델) 후보를 유지한다.
+ * 동점이면 앞(주 모델) 후보를 유지하되, 한글 후보보다는 영문 후보를 고른다 —
+ * 판정 결과는 같아도 화면에 "오버미"보다 "over me"를 보여주는 쪽이 낫다.
  */
 export function pickBestTranscript(target: string, candidates: string[]): Judgement {
   if (candidates.length === 0) return judgeTranscript(target, '');
   return candidates
     .map(c => judgeTranscript(target, c))
-    .reduce((best, cur) => (cur.ratio > best.ratio ? cur : best));
+    .reduce((best, cur) => {
+      if (cur.ratio > best.ratio) return cur;
+      if (cur.ratio === best.ratio && HANGUL.test(best.transcript) && !HANGUL.test(cur.transcript)) return cur;
+      return best;
+    });
 }

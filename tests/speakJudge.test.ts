@@ -36,8 +36,11 @@ test('실측: "Men on" 은 Man on! 통과 (예전엔 탈락)', () => {
   assert.equal(judgeTranscript('Man on!', 'Men on').passed, true);
 });
 
-test('실측: 한글 받아쓰기 "맨언" 단독으로는 탈락', () => {
-  assert.equal(judgeTranscript('Man on!', '맨언').passed, false);
+test('실측: 한글 받아쓰기 "맨언" 도 통과 — 맞게 말한 것이다', () => {
+  // 한글 판정이 없던 때는 이게 탈락이 정상이라고 적어두었다. 체험단 실측에서
+  // 주 모델이 한글로 적고 whisper까지 빗나가면 맞게 말해도 탈락한다는 게
+  // 드러났다("더블" + "THE BIRD"). 자음 부류 비교를 넣어 기대값을 뒤집었다.
+  assert.equal(judgeTranscript('Man on!', '맨언').passed, true);
 });
 
 test('틀린 표현은 탈락', () => {
@@ -108,4 +111,45 @@ test('붙여 적힌 긴 표현도 같은 말이면 통과', () => {
 test('한 단어 표현에는 붙여쓰기 보정이 끼어들지 않는다', () => {
   assert.equal(judgeTranscript('Turn!', 'Ten').passed, false);
   assert.ok(judgeTranscript('Turn!', 'Turn').passed);
+});
+
+// ── 한글로 적힌 받아쓰기 (체험단 1일차 실측 10건) ─────────────
+test('실측: 주 모델이 한글로 적고 whisper까지 빗나간 건들 — 맞게 말했으니 통과', () => {
+  // 넷 다 영문 후보가 쓸모없었다(THE BIRD / Through. / Slay shot / I don't know.)
+  assert.ok(pickBestTranscript('Double!', ['더블', 'THE BIRD']).passed);
+  assert.ok(pickBestTranscript('Drop!', ['드롭', 'Through.']).passed);
+  assert.ok(pickBestTranscript('Play short', ['플레이 슈어트', 'Slay shot']).passed);
+  assert.ok(pickBestTranscript('Man on!', ['매너는 매너는', "I don't know. I don't know."]).passed);
+});
+
+test('실측: 틀리게 말한 한글 받아쓰기는 그대로 탈락', () => {
+  // 같은 클립(Double!)에서 나온 대조군 — "두고"는 double 이 아니다
+  assert.equal(pickBestTranscript('Double!', ['두고', 'The word.']).passed, false);
+  // "메선"은 m-s-n, "man on"은 m-n-n — /s/가 끼어 무슨 말인지 알 수 없다
+  assert.equal(pickBestTranscript('Man on!', ['메선...', "I don't know."]).passed, false);
+});
+
+test('한글 판정은 자음 부류가 2개 이상일 때만 — 1개는 아무 소리나 맞는다', () => {
+  // Over! 는 r 이 사라져 "ㅍ" 하나만 남는다 → 한글만으로는 판정하지 않는다
+  assert.equal(judgeTranscript('Over!', '오버').passed, false);
+  assert.equal(judgeTranscript('Over!', '바').passed, false);
+  assert.equal(judgeTranscript('Go!', '구').passed, false);
+  // 두 개 이상이면 본다
+  assert.ok(judgeTranscript('Over me!', '오버미').passed);
+  assert.ok(judgeTranscript('Turn!', '턴').passed);
+});
+
+test('한글은 완전 일치만 — 비슷하다고 통과시키지 않는다', () => {
+  // 트랩은 ㅌ(t), 드롭은 ㄷ(d) — 외래어 표기가 평음/격음을 구분해주는 덕에
+  // 가른다. 영문 쪽도 drop↔trop 은 탈락시키므로 기준이 같다.
+  assert.equal(judgeTranscript('Drop!', '트랩').passed, false);
+  assert.equal(judgeTranscript('Man on!', '멜론').passed, false);
+  assert.equal(judgeTranscript('Hold!', '콜드').passed, false);
+  assert.equal(judgeTranscript('Double!', '터널').passed, false);
+});
+
+test('한글과 영문이 동점이면 영문을 보여준다', () => {
+  const r = pickBestTranscript('Over me!', ['오버미', 'over me']);
+  assert.equal(r.passed, true);
+  assert.equal(r.transcript, 'over me');
 });
