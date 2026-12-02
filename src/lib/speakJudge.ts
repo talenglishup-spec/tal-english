@@ -62,6 +62,20 @@ export function fuzzyEq(a: string, b: string): boolean {
   return levenshtein(a, b) <= (len >= 7 ? 2 : 1);
 }
 
+/**
+ * 띄어쓰기를 지운 통짜끼리 비교 — fuzzyEq보다 엄격하게 본다.
+ *
+ * fuzzyEq를 그대로 쓰면 긴 표현에서 편집거리 2까지 허용해 다른 말이 통과한다
+ * (실측: "Play short" ↔ "Slay shot" 은 p/s가 다른데 2글자 차이라 통과해버린다).
+ * 통짜 비교는 단어 경계를 이미 버린 상태라, 첫 글자 일치 + 한 글자 차이까지만
+ * 받아준다.
+ */
+function joinedEq(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  return a[0] === b[0] && levenshtein(a, b) <= 1;
+}
+
 export type WordMark = { w: string; ok: boolean };
 
 /**
@@ -87,6 +101,22 @@ export function wordDiff(target: string, spoken: string): WordMark[] {
     else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
     else j++;
   }
+
+  // 붙여 말하면 STT도 한 단어로 적는다 — 실측: "Man on!" → "Menon."
+  // 단어별로는 어느 쪽과도 안 맞지만("man" vs "menon" 편집거리 2), 띄어쓰기를
+  // 지우고 보면 "manon" vs "menon" 한 글자 차이다. 실제로 맞게 말한 것이므로
+  // 전부 맞은 것으로 본다. 체험단 1일차에 user-clip-71(Man on!)이 이것 하나로
+  // 6연속 탈락했다.
+  //
+  // 둘을 다 본다. 선수가 표현을 반복하면 받아쓰기도 반복되므로("Menon. Menon.")
+  // 전체를 이어 붙이면 길이가 안 맞는다 — 그래서 단어 하나하나와도 맞춰 본다.
+  if (n > 1 && !ok.every(Boolean)) {
+    const tJoined = t.join('');
+    if (tJoined && (s.some(w => joinedEq(tJoined, w)) || joinedEq(tJoined, s.join('')))) {
+      return targetWords.map(w => ({ w, ok: true }));
+    }
+  }
+
   return targetWords.map((w, idx) => ({ w, ok: ok[idx] }));
 }
 

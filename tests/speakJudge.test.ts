@@ -82,3 +82,30 @@ test('둘 다 맞으면 주 모델 결과를 유지', () => {
 test('후보가 없으면 탈락', () => {
   assert.equal(pickBestTranscript('Man on!', []).passed, false);
 });
+
+// ── 붙여 말한 받아쓰기 (체험단 1일차 실측) ────────────────────
+test('실측: "Man on!" 을 붙여 말해 "Menon." 으로 적혀도 통과', () => {
+  // user-clip-71 에서 6연속 탈락한 원인. 선수는 맞게 말했는데 채점이
+  // 내용어 "man" 을 못 찾았다("on" 은 기능어라 관문에서 빠진다).
+  assert.ok(judgeTranscript('Man on!', 'Menon.').passed);
+  assert.ok(judgeTranscript('Man on!', 'Menon. Menon.').passed);
+  assert.ok(judgeTranscript('Man on!', 'Manon, Manon, Manon.').passed);
+});
+
+test('붙여쓰기 보정이 틀린 답까지 통과시키지는 않는다', () => {
+  assert.equal(judgeTranscript('Man on!', 'Melon.').passed, false, '두 글자 차이는 아직 멀다');
+  assert.equal(judgeTranscript('Man on!', 'I don\'t know.').passed, false);
+  // 첫 글자가 다르면 통짜로도 안 받는다 — fuzzyEq를 그대로 쓰면
+  // "playshort" ↔ "slayshot" 이 두 글자 차이라 통과해버린다(실측 후보).
+  assert.equal(judgeTranscript('Play short', 'Slay shot').passed, false);
+});
+
+test('붙여 적힌 긴 표현도 같은 말이면 통과', () => {
+  assert.ok(judgeTranscript('Play short', 'Playshot').passed);
+  assert.ok(judgeTranscript('Over me!', 'Overme').passed);
+});
+
+test('한 단어 표현에는 붙여쓰기 보정이 끼어들지 않는다', () => {
+  assert.equal(judgeTranscript('Turn!', 'Ten').passed, false);
+  assert.ok(judgeTranscript('Turn!', 'Turn').passed);
+});
