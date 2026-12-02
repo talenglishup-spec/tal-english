@@ -9,7 +9,8 @@ import { getSupabaseAdmin } from '@/utils/supabase';
  * 대상: notify_opt_in = true
  *       AND COALESCE(notify_hour, 20) <= 현재 KST 시각
  *       AND 오늘 아직 학습 안 함 (player_status.last_active_date != today)
- *       AND 오늘 아직 알림이 전달되지 않음 (notification_log에 delivered=true 없음)
+ *       AND (오늘 아직 알림이 전달되지 않음
+ *            OR 전달된 뒤 선수가 알림 시각을 직접 바꿨음 — 바꾼 시각에 다시 보낸다)
  *       AND 오늘 시도 횟수가 MAX_ATTEMPTS_PER_DAY 미만
  *
  * "=" 가 아니라 "<=" 인 이유: 정각 실행을 한 번이라도 놓치면(배포 중이거나
@@ -84,19 +85,40 @@ export async function GET(req: NextRequest) {
     // 재시도가 통째로 막힌다 — 알림을 못 받는데 받은 것으로 집계된다.
     const { data: logsToday, error: lErr } = await supabase
       .from('notification_log')
-      .select('player_id, delivered')
+      .select('player_id, delivered, sent_at')
       .in('player_id', ids)
       .gte('sent_at', new Date(`${todayKST}T00:00:00+09:00`).toISOString());
     if (lErr) throw lErr; // 조용히 비면 중복 방지가 사라진다 — 차라리 실패시킨다
 
-    const deliveredToday = new Set((logsToday || []).filter(r => r.delivered).map(r => r.player_id));
+    // 오늘 마지막으로 전달된 시각. 이 뒤에 선수가 알림 시각을 바꾸면 다시 보낸다
+    // (아래 targets 참고).
+    const lastDeliveredAt = new Map<string, number>();
+    for (const r of logsToday || []) {
+      if (!r.delivered) continue;
+      const t = new Date(r.sent_at).getTime();
+      if (t > (lastDeliveredAt.get(r.player_id) ?? 0)) lastDeliveredAt.set(r.player_id, t);
+    }
     // 시도 횟수 — 계속 실패하는 구독이 매시간 로그 행을 쌓지 않도록 상한을 둔다.
     // 발송은 안 되니 스팸은 아니지만, 발송 지표가 실패 행으로 오염된다.
+    // 아래 '시각 변경 재발송'의 상한도 이게 겸한다.
     const attemptsToday = new Map<string, number>();
     for (const r of logsToday || []) attemptsToday.set(r.player_id, (attemptsToday.get(r.player_id) || 0) + 1);
 
+    /**
+     * 오늘 이미 알림을 받았는데, 그 뒤에 알림 시각을 직접 바꿨는가.
+     * 바꿨다면 고른 시각에 다시 보낸다 — 시각을 옮기는 건 "그 시간엔 못 봤다"는
+     * 신호이기 때문이다. notify_hour_updated_at 은 선수가 시간을 직접 고를 때만
+     * 찍힌다(lib/push setNotifyHour), 화면을 열어두기만 해선 갱신되지 않는다.
+     */
+    const movedTimeAfterDelivery = (u: { id: string; notify_hour_updated_at?: string | null }) => {
+      const last = lastDeliveredAt.get(u.id);
+      if (last === undefined) return false;
+      const changed = u.notify_hour_updated_at ? new Date(u.notify_hour_updated_at).getTime() : 0;
+      return changed > last;
+    };
+
     const targets = dueUsers.filter(u => {
-      if (deliveredToday.has(u.id)) return false;
+      if (lastDeliveredAt.has(u.id) && !movedTimeAfterDelivery(u)) return false;
       if ((attemptsToday.get(u.id) || 0) >= MAX_ATTEMPTS_PER_DAY) return false;
       const s = statusMap.get(u.id);
       return !s || s.last_active_date !== todayKST;
@@ -179,7 +201,9 @@ export async function GET(req: NextRequest) {
       success: true, hourKST, todayKST,
       due: dueUsers.length, targeted: targets.length,
       // 오늘 이미 시도했다가 전달이 안 돼 다시 보낸 건 — 0이 아니면 들여다볼 신호
-      retried: targets.filter(u => (attemptsToday.get(u.id) || 0) > 0).length,
+      retried: targets.filter(u => (attemptsToday.get(u.id) || 0) > 0 && !movedTimeAfterDelivery(u)).length,
+      // 받은 뒤 알림 시각을 옮겨 다시 보낸 건
+      resentAfterHourChange: targets.filter(movedTimeAfterDelivery).length,
       sent, skippedNoSub, cleanedSubscriptions: cleaned,
     });
   } catch (err: any) {
