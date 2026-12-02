@@ -7,8 +7,14 @@ import { getSupabaseAdmin } from '@/utils/supabase';
  * 웹푸시 학습 리마인더 — 매시간 정각 실행 (Supabase pg_cron → HTTP 호출)
  *
  * 대상: notify_opt_in = true
- *       AND COALESCE(notify_hour, 20) = 현재 KST 시각
+ *       AND COALESCE(notify_hour, 20) <= 현재 KST 시각
  *       AND 오늘 아직 학습 안 함 (player_status.last_active_date != today)
+ *       AND 오늘 아직 알림 안 받음 (notification_log에 오늘 기록 없음)
+ *
+ * "=" 가 아니라 "<=" 인 이유: 정각 실행을 한 번이라도 놓치면(배포 중이거나
+ * 요금제가 하루 1회만 허용하면) 그날 알림이 통째로 사라진다. 지난 시각까지
+ * 훑되 "오늘 이미 받았는지"로 중복을 막으면, 매시간 돌 때는 각자 고른 시각에
+ * 정확히 가고 하루 1회만 돌 때도 최소 한 번은 간다.
  *
  * 동작: notification_log INSERT(nid 확보) → 유저의 active 구독 전체에 발송
  *       → 성공 시 delivered=true, 410/404 구독은 active=false로 정리
@@ -51,7 +57,7 @@ export async function GET(req: NextRequest) {
     if (pErr) throw pErr;
 
     const dueUsers = (profiles || []).filter(
-      p => (p.notify_hour ?? 20) === hourKST
+      p => (p.notify_hour ?? 20) <= hourKST
     );
     if (dueUsers.length === 0) {
       return NextResponse.json({ success: true, hourKST, due: 0, sent: 0 });
@@ -65,7 +71,17 @@ export async function GET(req: NextRequest) {
       .in('player_id', ids);
     const statusMap = new Map((statuses || []).map(s => [s.player_id, s]));
 
+    // 오늘 이미 알림을 받은 유저 — "<=" 로 훑기 때문에 이게 없으면
+    // 매시간 같은 사람에게 다시 간다.
+    const { data: sentToday } = await supabase
+      .from('notification_log')
+      .select('player_id')
+      .in('player_id', ids)
+      .gte('sent_at', new Date(`${todayKST}T00:00:00+09:00`).toISOString());
+    const alreadySent = new Set((sentToday || []).map(r => r.player_id));
+
     const targets = dueUsers.filter(u => {
+      if (alreadySent.has(u.id)) return false;
       const s = statusMap.get(u.id);
       return !s || s.last_active_date !== todayKST;
     });
