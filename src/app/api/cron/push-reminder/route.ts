@@ -9,7 +9,8 @@ import { getSupabaseAdmin } from '@/utils/supabase';
  * 대상: notify_opt_in = true
  *       AND COALESCE(notify_hour, 20) <= 현재 KST 시각
  *       AND 오늘 아직 학습 안 함 (player_status.last_active_date != today)
- *       AND 오늘 아직 알림 안 받음 (notification_log에 오늘 기록 없음)
+ *       AND 오늘 아직 알림이 전달되지 않음 (notification_log에 delivered=true 없음)
+ *       AND 오늘 시도 횟수가 MAX_ATTEMPTS_PER_DAY 미만
  *
  * "=" 가 아니라 "<=" 인 이유: 정각 실행을 한 번이라도 놓치면(배포 중이거나
  * 요금제가 하루 1회만 허용하면) 그날 알림이 통째로 사라진다. 지난 시각까지
@@ -21,6 +22,9 @@ import { getSupabaseAdmin } from '@/utils/supabase';
  *
  * 기존 /api/cron/streak-reminder(목업 알림톡)를 대체한다.
  */
+
+/** 하루에 같은 선수에게 발송을 시도할 최대 횟수 (전달 실패 시 재시도 상한) */
+const MAX_ATTEMPTS_PER_DAY = 3;
 export async function GET(req: NextRequest) {
   try {
     const authHeader = req.headers.get('authorization');
@@ -73,15 +77,27 @@ export async function GET(req: NextRequest) {
 
     // 오늘 이미 알림을 받은 유저 — "<=" 로 훑기 때문에 이게 없으면
     // 매시간 같은 사람에게 다시 간다.
-    const { data: sentToday } = await supabase
+    //
+    // delivered=true 인 행만 센다. 로그 행은 발송을 시도하기 전에 넣으므로,
+    // 404/410(만료 구독, 따로 정리한다)이 아닌 이유로 발송이 실패하면
+    // delivered=false 행만 남는다. 그 행까지 세면 한 번 실패한 선수는 그날
+    // 재시도가 통째로 막힌다 — 알림을 못 받는데 받은 것으로 집계된다.
+    const { data: logsToday, error: lErr } = await supabase
       .from('notification_log')
-      .select('player_id')
+      .select('player_id, delivered')
       .in('player_id', ids)
       .gte('sent_at', new Date(`${todayKST}T00:00:00+09:00`).toISOString());
-    const alreadySent = new Set((sentToday || []).map(r => r.player_id));
+    if (lErr) throw lErr; // 조용히 비면 중복 방지가 사라진다 — 차라리 실패시킨다
+
+    const deliveredToday = new Set((logsToday || []).filter(r => r.delivered).map(r => r.player_id));
+    // 시도 횟수 — 계속 실패하는 구독이 매시간 로그 행을 쌓지 않도록 상한을 둔다.
+    // 발송은 안 되니 스팸은 아니지만, 발송 지표가 실패 행으로 오염된다.
+    const attemptsToday = new Map<string, number>();
+    for (const r of logsToday || []) attemptsToday.set(r.player_id, (attemptsToday.get(r.player_id) || 0) + 1);
 
     const targets = dueUsers.filter(u => {
-      if (alreadySent.has(u.id)) return false;
+      if (deliveredToday.has(u.id)) return false;
+      if ((attemptsToday.get(u.id) || 0) >= MAX_ATTEMPTS_PER_DAY) return false;
       const s = statusMap.get(u.id);
       return !s || s.last_active_date !== todayKST;
     });
@@ -162,6 +178,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       success: true, hourKST, todayKST,
       due: dueUsers.length, targeted: targets.length,
+      // 오늘 이미 시도했다가 전달이 안 돼 다시 보낸 건 — 0이 아니면 들여다볼 신호
+      retried: targets.filter(u => (attemptsToday.get(u.id) || 0) > 0).length,
       sent, skippedNoSub, cleanedSubscriptions: cleaned,
     });
   } catch (err: any) {
