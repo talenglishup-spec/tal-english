@@ -917,6 +917,14 @@ export default function ShortsPage() {
 
     const onErr = (slot: 'A' | 'B', event: any) => {
       const code = event?.data;
+      // 임베드 실패를 남긴다 — 아래 로직이 재생 불가 클립을 자동으로 넘겨
+      // 버리므로, 기록하지 않으면 차단이 완전히 보이지 않는다. front/back 양쪽
+      // 모두 남긴다(back 오류는 프리버퍼 중에 잡히는 더 이른 신호다).
+      // 추적 실패가 재생을 막아선 안 되므로 통째로 감싼다.
+      try {
+        const vid = (isFrontSlot(slot) ? loadedVideoIdRef.current : backVideoIdRef.current) || '?';
+        trackEvent({ event: 'embed_error', tab: ('yt' + code + ':' + vid).slice(0, 20) });
+      } catch (e) {}
       // back에서 난 오류는 프리버퍼 대상만 무효화하고 UI에 개입하지 않는다.
       if (!isFrontSlot(slot)) {
         console.warn(`[Shorts] back 플레이어 오류 code=${code} video=${backVideoIdRef.current} — 프리버퍼 취소`);

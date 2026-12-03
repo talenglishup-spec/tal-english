@@ -64,6 +64,8 @@ export async function POST(req: NextRequest) {
       'session_start', 'tab_dwell', 'session_end',
       // 체험단 관측용 — 퍼널로는 보이지 않는 "왜 못 했는지"와 공유 행동
       'mic_denied', 'record_error', 'score_error', 'share', 'playback_error',
+      // 유튜브 임베드 차단/삭제 — tab='yt<code>:<videoId>'
+      'embed_error',
     ]);
     const rows = events
       .filter((e: any) => VALID.has(e?.event))
