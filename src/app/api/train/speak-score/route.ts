@@ -163,7 +163,12 @@ export async function POST(req: NextRequest) {
       console.warn('[speak-score API] Anonymous session, DB write skipped.');
     }
 
-    return NextResponse.json({ passed, score, transcript, words }, { status: 200 });
+    // heard=false면 "발음이 틀렸다"가 아니라 "소리가 안 잡혔다"다 — 화면이
+    // 둘을 구분해 안내해야 한다. 노이즈 판정(isNoiseTranscript)이나 빈
+    // 받아쓰기는 모두 발화가 없었던 경우이므로 transcript가 비어 있다.
+    // 실측: 잡소리가 싱할라어 문장으로 적혀 전부 빨간 글씨가 떴고, 선수가
+    // 같은 표현을 6번 다시 말했다(user-clip-124).
+    return NextResponse.json({ passed, score, transcript, words, heard: transcript.trim().length > 0 }, { status: 200 });
 
   } catch (err: any) {
     console.error('[speak-score API Error]:', err);

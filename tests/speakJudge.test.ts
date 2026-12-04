@@ -59,6 +59,18 @@ test('무음 환각 문장은 발화 없음으로 본다', () => {
   assert.ok(isNoiseTranscript('Thank you.'));
   assert.ok(isNoiseTranscript(STT_PROMPT)); // 주 모델이 무음에서 프롬프트를 되뇜(실측)
   assert.equal(isNoiseTranscript('Man on!'), false);
+  // 발화가 없을 때 STT가 엉뚱한 문자로 문장을 지어낸다 — 실측(user-clip-124)
+  assert.ok(isNoiseTranscript('කපරයු අමුනුන්නා ඉරික්කික්‍ක්'));
+  assert.ok(isNoiseTranscript('トムライトって。'));
+  assert.ok(isNoiseTranscript('我们的'));
+  // 한국식 발음을 주 모델이 한글로 적은 것은 노이즈가 아니다 — krEq로 통과시킨다
+  assert.equal(isNoiseTranscript('라인업'), false);
+  assert.equal(isNoiseTranscript('맨언!'), false);
+  assert.equal(isNoiseTranscript('턴。'), false);   // 전각 구두점이 섞여도 한글은 한글
+  // 영문 오인식은 "못 맞춤"이지 노이즈가 아니다
+  assert.equal(isNoiseTranscript('dumm Leute.'), false);
+  assert.equal(isNoiseTranscript('tone sheet'), false);
+  assert.equal(isNoiseTranscript(''), false);       // 빈 값은 judgeTranscript가 따로 거른다
 });
 
 test('실측: 무음 파일의 두 받아쓰기 모두 탈락', () => {

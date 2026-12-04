@@ -979,6 +979,24 @@
   border-radius: 3px;
   padding: 0 2px;
 }
+/* 소리가 안 잡혔을 때 — "틀렸다"가 아니라 "안 들렸다"임을 먼저 알린다.
+   이 안내가 없으면 표현 전체가 회색으로 떠서 다 틀린 것처럼 보인다. */
+.rvNotHeard {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: var(--fs-md);
+  font-weight: 800;
+  color: #b45309;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  border-radius: var(--r-md, 12px);
+  padding: 10px 14px;
+  margin: 0 0 14px;
+  word-break: keep-all;
+}
+
 .rvTranslation {
   font-size: 18px;
   font-weight: 600;

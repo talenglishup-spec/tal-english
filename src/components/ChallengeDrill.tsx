@@ -53,6 +53,8 @@ export default function ChallengeDrill({ clips, passedIds, singleClip, onExit, o
   // 리뷰 화면(쇼츠 speak 채점 동일) — 현재 문항 채점 결과
   const [reviewPassed, setReviewPassed] = useState(false);
   const [reviewWords, setReviewWords] = useState<WordTok[]>([]);
+  // 소리가 안 잡힌 시도 — 쇼츠와 같은 안내를 쓴다(틀림/안 들림 구분)
+  const [reviewNotHeard, setReviewNotHeard] = useState(false);
   const [myAudioUrl, setMyAudioUrl] = useState('');   // 내 발음 재생용
   const [accent, setAccent] = useState<'us' | 'uk'>(
     (typeof window !== 'undefined' && localStorage.getItem('tal_accent') === 'uk') ? 'uk' : 'us'
@@ -174,6 +176,7 @@ export default function ChallengeDrill({ clips, passedIds, singleClip, onExit, o
     setIsScoring(true);
     let passed = false;
     let words: WordTok[] = [];
+    let heard = true;
     try {
       const formData = new FormData();
       formData.append('audio', blob, 'speech.webm');
@@ -189,7 +192,8 @@ export default function ChallengeDrill({ clips, passedIds, singleClip, onExit, o
       if (res.ok) {
         const data = await res.json();
         passed = !!data.passed;
-        words = Array.isArray(data.words) ? data.words : [];
+        heard = data.heard !== false; // 구형 응답엔 heard가 없다
+        words = heard && Array.isArray(data.words) ? data.words : [];
       }
     } catch (e) {
       // 채점 실패는 오답이 아니라 "다시 시도" — 오답 처리하지 않는다
@@ -202,6 +206,7 @@ export default function ChallengeDrill({ clips, passedIds, singleClip, onExit, o
     const url = URL.createObjectURL(blob);
     setMyAudioUrl(prev => { if (prev) URL.revokeObjectURL(prev); return url; });
     setReviewPassed(passed);
+    setReviewNotHeard(!heard);
     setReviewWords(words.length > 0 ? words
       : (current.target_phrase || '').split(' ').filter(Boolean).map(w => ({ w, ok: false })));
     setStage('review');
@@ -231,6 +236,7 @@ export default function ChallengeDrill({ clips, passedIds, singleClip, onExit, o
   const retryQuestion = () => {
     if (audioRef.current) { try { audioRef.current.pause(); } catch (e) {} }
     setMicError('');
+    setReviewNotHeard(false);
     setStage('question');
   };
 
@@ -406,8 +412,14 @@ export default function ChallengeDrill({ clips, passedIds, singleClip, onExit, o
         <div className={styles.drillReviewBody}>
           {/* 결과 배지 */}
           <div className={`${styles.rvBadge} ${reviewPassed ? styles.rvBadgePass : styles.rvBadgeMiss}`}>
-            {reviewPassed ? '✓' : '↻'}
+            {reviewPassed ? '✓' : reviewNotHeard ? '🎤' : '↻'}
           </div>
+          {/* 소리가 안 잡힌 경우 — 발음이 틀린 게 아니라 녹음이 안 됐다고 알린다 */}
+          {reviewNotHeard && (
+            <p className={styles.rvNotHeard}>
+              소리가 안 들렸어요 — 마이크에 가까이, 조금 더 크게 말해볼까요?
+            </p>
+          )}
           {/* 영어 표현 — 맞은 단어 초록, 놓친 단어 회색 */}
           <p className={styles.rvPhrase}>
             {reviewWords.map((t, i) => (
@@ -436,7 +448,7 @@ export default function ChallengeDrill({ clips, passedIds, singleClip, onExit, o
           </div>
 
           <button type="button" className={styles.rvRetryPill} onClick={retryQuestion}>
-            <span className={styles.rvRetryIcon}>↻</span>다시하기
+            <span className={styles.rvRetryIcon}>↻</span>{reviewNotHeard ? '다시 말하기' : '다시하기'}
           </button>
           <button type="button" className={styles.rvNextText} onClick={commitAndNext}>
             {lastQuestion ? '결과 보기' : '다음 문항으로'}

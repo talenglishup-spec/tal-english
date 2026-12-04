@@ -238,13 +238,41 @@ const SILENCE_HALLUCINATIONS = new Set([
   'you', 'thank you', 'thanks for watching', 'thank you for watching', 'bye',
 ]);
 
+/**
+ * 한글도 라틴도 아닌 문자(싱할라·말라얄람·일본어 등)가 섞여 있는가.
+ * tsconfig target이 ES2017이라 \p{L} 유니코드 속성을 못 써서 코드포인트로 본다.
+ */
+function hasForeignScript(text: string): boolean {
+  for (const ch of text) {
+    const c = ch.codePointAt(0) as number;
+    if (c < 0x0370) continue;                 // 라틴·숫자·구두점
+    if (c >= 0x1100 && c <= 0x11ff) continue; // 한글 자모
+    if (c >= 0x2000 && c <= 0x206f) continue; // 일반 구두점
+    if (c >= 0x3000 && c <= 0x303f) continue; // CJK 구두점(。、 등)
+    if (c >= 0x3130 && c <= 0x318f) continue; // 한글 호환 자모
+    if (c >= 0xac00 && c <= 0xd7a3) continue; // 한글 완성형
+    if (c >= 0xd7b0 && c <= 0xd7ff) continue; // 한글 자모 확장
+    if (c >= 0xfe00 && c <= 0xfe0f) continue; // 변이 선택자
+    return true;
+  }
+  return false;
+}
+
 /** 발화가 없었다고 봐야 하는 받아쓰기인가 */
 export function isNoiseTranscript(text: string): boolean {
   const flat = text.toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!flat) return false; // 한글만 있는 경우 등 — 노이즈가 아니라 "못 맞춤"으로 둔다
-  if (SILENCE_HALLUCINATIONS.has(flat)) return true;
-  // 무음에서 주 모델이 프롬프트 문장을 그대로 되뇌는 경우(실측)
-  return flat.includes('korean learner') || flat.includes('english words only') || flat.includes('korean script');
+  if (flat) {
+    if (SILENCE_HALLUCINATIONS.has(flat)) return true;
+    // 무음에서 주 모델이 프롬프트 문장을 그대로 되뇌는 경우(실측)
+    return flat.includes('korean learner') || flat.includes('english words only') || flat.includes('korean script');
+  }
+  // 여기 오면 영문이 한 글자도 없는 받아쓰기다.
+  //  - 한글만 있는 경우: 한국식 발음을 주 모델이 한글로 적은 것이라 노이즈가
+  //    아니다. krEq 경로로 실제 통과한 사례가 있다(user-clip-24 "라인업").
+  //  - 그 밖의 문자(싱할라·말라얄람·일본어 등): 발화가 없는데 STT가 지어낸
+  //    것이다. 실측 — user-clip-124에서 잡소리가 싱할라·말라얄람 문장으로
+  //    나왔고, 이걸 "틀린 발음"으로 잡아 선수가 6번을 헛되게 다시 말했다.
+  return hasForeignScript(text);
 }
 
 export type Judgement = { transcript: string; words: WordMark[]; ratio: number; passed: boolean };
@@ -269,6 +297,9 @@ export function pickBestTranscript(target: string, candidates: string[]): Judgem
     .map(c => judgeTranscript(target, c))
     .reduce((best, cur) => {
       if (cur.ratio > best.ratio) return cur;
+      // 노이즈로 판정돼 비워진 후보보다, 글자가 남은 후보를 기록에 남긴다
+      // (판정 결과는 어차피 같고, stt_text가 비면 원인 분석이 불가능하다).
+      if (cur.ratio === best.ratio && !best.transcript.trim() && cur.transcript.trim()) return cur;
       if (cur.ratio === best.ratio && HANGUL.test(best.transcript) && !HANGUL.test(cur.transcript)) return cur;
       return best;
     });

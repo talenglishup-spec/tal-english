@@ -272,6 +272,10 @@ export default function ShortsPage() {
   const [seqResult, setSeqResult] = useState<{ [presetId: string]: 'pass' | 'fail' | null }>({});
   // 채점 단어별 피드백 (clipId별): target 단어 순서대로 [{w, ok}]
   const [wordFeedback, setWordFeedback] = useState<Record<string, { w: string; ok: boolean }[]>>({});
+  // 소리가 아예 안 잡힌 시도 — "틀렸다"와 구분해 안내한다. 둘을 같은 빨간
+  // 화면으로 보여주면 선수는 자기 발음이 틀린 줄 알고 같은 표현을 반복한다
+  // (실측: 잡소리가 싱할라어로 받아적혀 user-clip-124를 6번 다시 말함).
+  const [notHeard, setNotHeard] = useState<Record<string, boolean>>({});
   // clipId별 "이번 클립 스픽 완료" 여부 — 완료 후엔 pause_at 자동정지를 재발동하지 않는다
   const [spokenDone, setSpokenDone] = useState<Record<string, boolean>>({});
 
@@ -1322,6 +1326,7 @@ export default function ShortsPage() {
   const armSpeak = (clipId: string) => {
     setSeqResult(prev => ({ ...prev, [clipId]: null }));
     setWordFeedback(prev => { const n = { ...prev }; delete n[clipId]; return n; });
+    setNotHeard(prev => { const n = { ...prev }; delete n[clipId]; return n; });
     replaceMyAudioUrl(null);
     setStage(clipId, 'armed');
   };
@@ -1503,8 +1508,14 @@ export default function ShortsPage() {
       const scoreVal = data.score || 85;
 
       setSeqResult(prev => ({ ...prev, [clipId]: passed ? 'pass' : 'fail' }));
+      // 서버가 heard=false를 주면 발화가 없었던 것이다(무음·잡음). 구형
+      // 응답에 heard가 없을 수도 있으므로 !== false로 본다.
+      const heard = data.heard !== false;
+      setNotHeard(prev => ({ ...prev, [clipId]: !heard }));
       // ① 단어별 색상 피드백 데이터 저장 (서버 wordDiff)
-      if (Array.isArray(data.words)) {
+      // 안 들린 시도에는 단어 색을 쓰지 않는다 — 전부 회색이 되어 "다 틀렸다"로
+      // 읽힌다. 안내 문구만 띄우고 표현은 중립색으로 둔다.
+      if (Array.isArray(data.words) && heard) {
         setWordFeedback(prev => ({ ...prev, [clipId]: data.words }));
       }
 
@@ -2502,8 +2513,17 @@ export default function ShortsPage() {
                             </div>
                           ) : (
                             <div className={`${styles.rvBadge} ${seqResult[sc.clip_id] === 'pass' ? styles.rvBadgePass : styles.rvBadgeMiss}`}>
-                              {seqResult[sc.clip_id] === 'pass' ? '✓' : '↻'}
+                              {seqResult[sc.clip_id] === 'pass' ? '✓' : notHeard[sc.clip_id] ? '🎤' : '↻'}
                             </div>
+                          )}
+
+                          {/* 소리가 안 잡혔을 때 — 발음 평가가 아니라 녹음 문제임을
+                              먼저 알린다. 이게 없으면 표현이 전부 회색으로 떠서
+                              선수가 자기 발음이 틀린 줄 알고 반복한다. */}
+                          {notHeard[sc.clip_id] && (
+                            <p className={styles.rvNotHeard}>
+                              소리가 안 들렸어요 — 마이크에 가까이, 조금 더 크게 말해볼까요?
+                            </p>
                           )}
 
                           {/* ② 영어 표현 — 화면의 중심. 정확히 말한 단어는 초록색
@@ -2554,7 +2574,7 @@ export default function ShortsPage() {
 
                           {/* ④ 다시하기 — 알약 하나. 넘어가기는 맨 아래 옅은 글씨. */}
                           <button type="button" className={styles.rvRetryPill} onClick={() => retrySpeak(sc.clip_id)}>
-                            <span className={styles.rvRetryIcon}>↻</span>다시하기
+                            <span className={styles.rvRetryIcon}>↻</span>{notHeard[sc.clip_id] ? '다시 말하기' : '다시하기'}
                           </button>
                           <button type="button" className={styles.rvNextText} onClick={() => finishSpeak(sc.clip_id)}>
                             다음으로 넘어가기
