@@ -14,6 +14,7 @@ import CollectionBoard from '@/components/CollectionBoard';
 import PushSettings from '@/components/PushSettings';
 import { STAFF_EMAILS } from '@/lib/staff';
 import { splitCaption, captionText } from '@/lib/caption';
+import { pickFromPools } from '@/lib/clipLookup';
 import { sortClipsByLevel, getCurrentLevel, clipsOfLevel, getLevels, isLevelCleared, levelLabel, expressionsOfLevel, levelProgress, getUnlockedLevels, expressionKeyOf, passedExpressionKeysByLevel, isExpressionPassedInItsLevel, isExpressionPassed } from '@/lib/levels';
 import { initSessionTracking, trackTabEnter, trackClipView, trackEvent } from '@/lib/track';
 
@@ -279,6 +280,8 @@ export default function ShortsPage() {
   // 있어서, speak_mode 가 꺼진 라커룸·인터뷰는 그 요청에 애초에 잡히지 않는다.
   // clips 에 합치면 레벨 진행·도장판의 분모가 바뀌므로 따로 둔다.
   const [catalog, setCatalog] = useState<any[]>([]);
+  const catalogRef = useRef<any[]>([]);
+  useEffect(() => { catalogRef.current = catalog; }, [catalog]);
   // 공유(클립 링크) 후 클립보드 폴백 시 잠깐 뜨는 안내
   const [railToast, setRailToast] = useState('');
   const [activePresetId, setActivePresetId] = useState<string>('');
@@ -392,6 +395,16 @@ export default function ShortsPage() {
     if (a) { a.style.opacity = aFront ? '1' : '0'; a.style.zIndex = aFront ? '2' : '0'; a.style.pointerEvents = aFront ? 'auto' : 'none'; }
     if (b) { b.style.opacity = aFront ? '0' : '1'; b.style.zIndex = aFront ? '0' : '2'; b.style.pointerEvents = aFront ? 'none' : 'auto'; }
   };
+
+  // 클립 찾기 — 지금 보고 있는 피드가 먼저다.
+  //
+  // clipsRef 는 쇼츠 피드(`/api/content/items?speak=1`)라 말하기 클립만 들어
+  // 있다. 거기서만 찾으면 분류 피드에서 activateClip 이 클립을 못 찾고 그대로
+  // return 해버려서, 자막은 인터뷰·라커룸 것인데 영상은 직전에 보던 경기
+  // 영상이 그대로 남는다(실측 2026-12-09). 스크롤해도 매번 같은 곳에서
+  // 막히므로 영상이 끝까지 안 바뀐다.
+  const findClip = (clipId: string) =>
+    pickFromPools<any>([feedClipsRef.current, clipsRef.current, catalogRef.current], clipId);
 
   // 다음 클립을 back에 미리 버퍼링한다. 다음이 같은 영상(seek 즉시)이면 생략.
   const prepareBack = (currentClipId: string) => {
@@ -870,8 +883,7 @@ export default function ShortsPage() {
   //    전환 후 항상 prepareBack으로 "다음 클립"을 back에 미리 버퍼링한다.
   const activateClip = (clipId: string) => {
     const front = getPlayer();
-    const list = clipsRef.current.length > 0 ? clipsRef.current : clips;
-    const clip = list.find((c: any) => c.clip_id === clipId);
+    const clip = findClip(clipId);
     if (!front || !clip) return;
     const vId = getYoutubeId(clip.youtube_url);
     if (!vId) return;
@@ -1264,7 +1276,7 @@ export default function ShortsPage() {
   // 재생 감시 시작 — 실제 루프 로직은 useShortsMonitor 훅이 소유한다.
   // 페이지는 "어떤 값을 읽고, 전이 시 무엇을 갱신할지"만 콜백으로 넘긴다.
   const startMonitoring = (clipId: string) => {
-    const clip = clipsRef.current.find(c => c.clip_id === clipId);
+    const clip = findClip(clipId);
     if (!clip) return;
 
     const start = Number(clip.start_sec || 0);
@@ -1421,7 +1433,7 @@ export default function ShortsPage() {
     if (modelAudioRef.current) { try { modelAudioRef.current.pause(); } catch (e) {} modelAudioRef.current = null; }
     if (modelWatchRef.current) { clearInterval(modelWatchRef.current); modelWatchRef.current = null; }
     // 모범답안 재생 등으로 영상이 움직였을 수 있으니 pause_at 지점으로 되돌린다
-    const clip = clipsRef.current.find(c => c.clip_id === clipId);
+    const clip = findClip(clipId);
     const player = getPlayer();
     if (player && clip) {
       const start = Number(clip.start_sec || 0);
@@ -1569,7 +1581,7 @@ export default function ShortsPage() {
 
   // 4) 백그라운드 채점 (리뷰 화면은 이미 떠 있음)
   const scoreRecording = async (clipId: string, blob: Blob) => {
-    const clip = clipsRef.current.find(c => c.clip_id === clipId);
+    const clip = findClip(clipId);
     if (!clip) return;
 
     try {
@@ -1878,7 +1890,7 @@ export default function ShortsPage() {
   // which를 넘기면 그 억양을 바로 재생한다(토글 상태를 바꾼 뒤 다시 눌러야
   // 하는 2단계 조작을 없애, 버튼 한 번 = 그 발음 재생으로 단순화).
   const playModelAnswer = (clipId: string, which?: 'us' | 'uk') => {
-    const clip = clipsRef.current.find(c => c.clip_id === clipId);
+    const clip = findClip(clipId);
     if (!clip) return;
 
     // 진행 중인 TTS/영상 감시 정리
@@ -1912,7 +1924,7 @@ export default function ShortsPage() {
 
   const playModelAnswerFromVideo = (clipId: string) => {
     const player = getPlayer();
-    const clip = clipsRef.current.find(c => c.clip_id === clipId);
+    const clip = findClip(clipId);
     if (!player || !clip) return;
 
     const start = Number(clip.start_sec || 0);
@@ -1943,7 +1955,7 @@ export default function ShortsPage() {
   // start_sec으로 되감아 1회차·1배속으로 처음부터 재생 → pause_at에서
   // 자동 정지 → 발화 플로우(armed→녹음→리뷰) 진입.
   const enterSpeakMode = (clipId: string) => {
-    const clip = clipsRef.current.find(c => c.clip_id === clipId);
+    const clip = findClip(clipId);
     if (!clip) return;
 
     // Speak 진입 표시 — 녹음까지 갔는지(completed)와 대비해 포기율을 낸다
