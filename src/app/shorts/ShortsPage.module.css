@@ -3321,3 +3321,127 @@
   font-weight: 600;
   line-height: 1.5;
 }
+
+/* ── 홈 분류 런처 (B안) ────────────────────────────────────────
+   카드 3장을 세로로 나열하고, 각 카드 오른쪽에 소리 조건 아이콘을 둔다.
+   세 줄을 내려보는 것만으로 "말 안 해도 되는 게 있다"가 보여야 한다 —
+   A안(고른 분류만 크게)은 그걸 눌러봐야 알 수 있어 버렸다.
+
+   새 색은 쓰지 않았다. 토큰(--tal-blue / 곡률 8·12·999 / 여백 4배수)만. */
+.homeLauncher {
+  width: 100%;
+  margin-top: var(--sp-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.homeGroupList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.homeGroupCard {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: var(--sp-3);
+  text-align: left;
+  background: var(--bg-white);
+  /* 고르지 않은 카드만 1.5px로 두면 선택할 때 두께가 바뀌어 글자가 밀린다.
+     두께는 2px로 고정하고 색만 바꾼다. */
+  border: 2px solid var(--border-color);
+  border-radius: var(--r-md);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.homeGroupCardOn {
+  border-color: var(--tal-blue);
+  background: var(--tal-blue-light);
+}
+
+.homeGroupCard:active { opacity: 0.8; }
+
+.homeGroupThumb {
+  flex-shrink: 0;
+  width: 72px;
+  height: 40px;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  background: var(--bg-slate);
+  display: block;
+}
+
+.homeGroupThumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.homeGroupText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.homeGroupName {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  font-size: var(--fs-md);
+  font-weight: 800;
+  color: var(--text-dark);
+}
+
+.homeGroupCount {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.homeGroupDesc {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.homeGroupSound {
+  flex-shrink: 0;
+  font-size: var(--fs-lg);
+  line-height: 1;
+}
+
+.homeStartBtn {
+  width: 100%;
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--tal-blue);
+  color: var(--text-light);
+  border: none;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-md);
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.homeStartBtn:hover { background: var(--tal-blue-hover); }
+.homeStartBtn:active { opacity: 0.8; }
+
+/* 버튼 바로 아래 한 줄. 스트릭은 넣지 않는다 — 체험단 22명 중 17명이 0이라
+   "연속 0일"은 역효과다. */
+.homeQuietNote {
+  margin: 0;
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .homeGroupCard, .homeStartBtn { transition: none; }
+}

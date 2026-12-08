@@ -116,6 +116,38 @@ function thumbUrl(videoId: string) {
   return videoId ? `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg` : '';
 }
 
+/**
+ * 홈 분류 런처 — 세 분류와 각각의 소리 조건.
+ *
+ * 2026-12-04에 확정한 B안이다. 합숙방에서 폰을 켠 선수가 가장 먼저 알고 싶은
+ * 것은 "소리를 내야 하나"다 — 체험단 20명 중 15명이 마이크를 한 번도 누르지
+ * 않았는데 체류 시간은 같았다. 그래서 카드마다 🎤/🎧를 붙여, 세 줄을
+ * 내려보는 것만으로 답이 나오게 한다.
+ *
+ * types 는 시트의 `type` 칸(sheets.ts 의 ClipType)이다. 경기 카드만 둘을
+ * 묶는다 — 운영 중인 95개가 training 88 + match 7 로 섞여 있지만 선수에게는
+ * 둘 다 "그라운드에서 쓰는 말"이라, 나눠 보여줄 이유가 없다.
+ */
+const FEED_GROUPS = [
+  {
+    key: 'pitch', label: '경기', sound: '🎤',
+    desc: '그라운드에서 쓰는 말 · 소리 내서 따라 말해요',
+    types: ['training', 'match'] as const,
+  },
+  {
+    key: 'interview', label: '인터뷰', sound: '🎧',
+    desc: '경기 후 인터뷰 · 듣기만 해도 돼요',
+    types: ['interview'] as const,
+  },
+  {
+    key: 'locker', label: '라커룸', sound: '🎧',
+    desc: '감독의 팀 토크 · 듣기만 해도 돼요',
+    types: ['off_pitch'] as const,
+  },
+] as const;
+
+type FeedGroup = (typeof FEED_GROUPS)[number];
+
 export default function ShortsPage() {
   const router = useRouter();
   const [clips, setClips] = useState<any[]>([]);
@@ -124,6 +156,17 @@ export default function ShortsPage() {
   // 않으므로 현재 도달 불가다. 재개할 때 탭 버튼만 되살리면 된다.
   const [activeTab, setActiveTab] = useState<'home' | 'shorts' | 'challenge' | 'collection' | 'my'>('home');
   const [guideOpen, setGuideOpen] = useState(false);
+
+  // 시트의 speak_mode 를 피드가 지킨다.
+  //
+  // 이 컴포넌트는 speak_mode 를 전혀 읽지 않았다. 말하기 여부는 선수가 🎙️를
+  // 눌렀는지로만 갈렸고, pause_at 이 비면 '시작+2.5초'로 떨어졌다. 그래서
+  // 듣기 전용으로 올린 클립도 피드에 뜨면 🎙️ 버튼이 보이고, 엉뚱한 지점에서
+  // 멈춘다. 라커룸과 인터뷰는 듣기만 하는 분류라 이걸 먼저 막아야 한다.
+  //
+  // sheets.ts 가 빈 칸을 false 로 바꿔 주므로 === true 로 본다. 빈 칸을
+  // '말하기 가능'으로 보면 시트에 TRUE 를 적는 일이 무의미해진다.
+  const isSpeakable = (clip: any) => clip?.speak_mode === true;
 
   // 클립별 스픽 모드 (1회성): 쇼츠 피드에서 🎙️ 버튼을 누른 영상만 true.
   // true인 동안 1회차·1배속 고정 + pause_at 자동 정지가 활성화되고,
@@ -226,6 +269,16 @@ export default function ShortsPage() {
   // 스냅샷으로 고정해(재생 중 언세이브해도 카드가 튀지 않음) 쇼츠 플레이어로
   // 스와이프해 본다. null이면 일반(레벨 게이트) 피드.
   const [savedFeedSnapshot, setSavedFeedSnapshot] = useState<any[] | null>(null);
+  // 분류 피드 — 홈 런처에서 인터뷰·라커룸을 고르면 레벨 게이트 없이 그 분류만
+  // 보여준다. 경기 카드는 지금의 쇼츠 피드(레벨 게이트)로 그냥 들어간다 —
+  // 1주차 리텐션 측정이 그 게이트를 전제로 돌고 있어 건드리지 않는다.
+  const [groupFeed, setGroupFeed] = useState<{ group: FeedGroup; clips: any[] } | null>(null);
+  // 홈 런처에서 고른 카드 (아직 "시작하기"를 누르지 않은 상태)
+  const [pickedGroup, setPickedGroup] = useState<string>(FEED_GROUPS[0].key);
+  // 런처용 전체 목록. 쇼츠 피드(clips)는 `speak=1` 로 받아 말하기 클립만 들어
+  // 있어서, speak_mode 가 꺼진 라커룸·인터뷰는 그 요청에 애초에 잡히지 않는다.
+  // clips 에 합치면 레벨 진행·도장판의 분모가 바뀌므로 따로 둔다.
+  const [catalog, setCatalog] = useState<any[]>([]);
   // 공유(클립 링크) 후 클립보드 폴백 시 잠깐 뜨는 안내
   const [railToast, setRailToast] = useState('');
   const [activePresetId, setActivePresetId] = useState<string>('');
@@ -537,10 +590,31 @@ export default function ShortsPage() {
 
   // 필터를 걸기 전의 이번 스텝 피드 — 칩 목록과 개수의 기준
   const levelClips = useMemo(() => {
+    // 분류 피드가 가장 먼저다 — 레벨도 해금도 보지 않는다. 레벨을 요구하면
+    // 시트의 level 이 빈 인터뷰·라커룸은 영원히 안 보인다(levels.ts 참조).
+    if (groupFeed) return groupFeed.clips;
     if (savedFeedSnapshot) return savedFeedSnapshot;
     if (isPrivilegedFeed) return clips;
     return activeLevel ? clipsOfLevel(clips, activeLevel) : clips;
-  }, [clips, activeLevel, isPrivilegedFeed, savedFeedSnapshot]);
+  }, [clips, activeLevel, isPrivilegedFeed, savedFeedSnapshot, groupFeed]);
+
+  // 콘텐츠가 있는 분류만 카드로 낸다 — 눌러도 빈 화면이 나오는 입구는
+  // "고장난 앱"으로 읽힌다(상단 카테고리 칩과 같은 규칙).
+  const groupCards = useMemo(() => FEED_GROUPS
+    .map(group => ({
+      group,
+      clips: catalog.filter((c: any) =>
+        (group.types as readonly string[]).includes(String(c.type || ''))),
+    }))
+    .filter(x => x.clips.length > 0), [catalog]);
+
+  // 고른 카드가 사라지면(콘텐츠 교체 등) 첫 카드로 되돌린다.
+  useEffect(() => {
+    if (groupCards.length === 0) return;
+    if (!groupCards.some(x => x.group.key === pickedGroup)) {
+      setPickedGroup(groupCards[0].group.key);
+    }
+  }, [groupCards, pickedGroup]);
 
   // 이번 스텝에 실제로 있는 카테고리만 칩으로 낸다 — 눌러도 빈 화면이 나오는
   // 필터는 "고장난 앱"으로 보인다.
@@ -665,6 +739,14 @@ export default function ShortsPage() {
         // S1부터 순서대로 노출 (왕기초 원칙 — 신규 유저 진입점 고정)
         const items = sortClipsByLevel(data.items || []);
         setClips(items);
+
+        // 런처용 전체 목록 — 말하기 필터 없이 받는다(듣기 전용 포함).
+        // 실패해도 런처만 비고 쇼츠는 그대로 돈다.
+        try {
+          const rAll = await fetch('/api/content/items?all=1');
+          const dAll = await rAll.json();
+          setCatalog(dAll.items || []);
+        } catch (e) { /* 런처만 비는 것으로 끝난다 */ }
 
         // 합격/시도 이력 로드 — 도장판·챌린지 문항 선정·진행 표시의 기준
         // (RLS로 본인 행만 조회됨)
@@ -1187,7 +1269,8 @@ export default function ShortsPage() {
 
     const start = Number(clip.start_sec || 0);
     const end = Number(clip.end_sec || 0);
-    const pauseAt = Number(clip.pause_at || start + 2.5);
+    // 듣기 전용이면 0 — useShortsMonitor 가 pauseAt > 0 에서 먼저 걸러낸다.
+    const pauseAt = isSpeakable(clip) ? Number(clip.pause_at || start + 2.5) : 0;
 
     monitor.start({
       getPlayer: () => getPlayer(), // 항상 front 플레이어
@@ -1205,6 +1288,7 @@ export default function ShortsPage() {
         // 그대로 남아 있어서 원하면 직접 눌러 말할 수 있다.
         // 레벨이 바뀌어 다시 만나는 복습 장면은 멈춘다(한 번 더 말해 본다).
         return (
+          isSpeakable(clip) &&
           !!speakModeRef.current[clipId] &&
           !spokenDoneRef.current[clipId] &&
           !speakStageRef.current[clipId] &&
@@ -1685,6 +1769,40 @@ export default function ShortsPage() {
   const goToNextLevel = () => goToLevel(nextUnlockedLevel);
   const goToPrevLevel = () => goToLevel(prevUnlockedLevel);
 
+  // 분류 피드 진입 — 홈 런처의 "시작하기".
+  const enterGroupFeed = (key: string) => {
+    const card = groupCards.find(x => x.group.key === key);
+    if (!card) return;
+
+    // 경기는 지금의 쇼츠 피드 그대로 둔다 — S1부터 순서대로가 왕기초 원칙이고,
+    // 레벨 게이트를 끄면 1주차 측정의 기준이 사라진다.
+    if (key === 'pitch') {
+      setGroupFeed(null);
+      activeTabRef.current = 'shorts';
+      setActiveTab('shorts');
+      return;
+    }
+
+    const first = card.clips[0];
+    if (!first) return;
+    setGroupFeed({ group: card.group, clips: card.clips });
+    activePresetIdRef.current = first.clip_id;   // feedClips 변경 effect의 리셋 방지
+    setActivePresetId(first.clip_id);
+    activeTabRef.current = 'shorts';
+    setActiveTab('shorts');
+    setTimeout(() => {
+      activateClip(first.clip_id);
+      scrollToPreset(first.clip_id);
+    }, 120);
+  };
+
+  // 분류 피드 나가기 — 고른 곳(홈)으로 복귀.
+  const exitGroupFeed = () => {
+    setGroupFeed(null);
+    activeTabRef.current = 'home';
+    setActiveTab('home');
+  };
+
   // 저장 피드 나가기 — 마이 탭으로 복귀. 일반 피드로 되돌린다.
   const exitSavedFeed = () => {
     setSavedFeedSnapshot(null);
@@ -2050,7 +2168,19 @@ export default function ShortsPage() {
 
           <div style={{ display: activeTab === 'shorts' ? 'flex' : 'none', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
             {/* 저장 피드 모드 헤더 — 나가기(마이 탭 복귀) + 저장한 영상 표시 */}
-            {savedFeedSnapshot ? (
+            {groupFeed ? (
+              /* 분류 피드 머리줄 — 레벨 칩 대신 분류와 소리 조건을 보여준다.
+                 레벨 UI(다음 스텝·진행률)는 레벨이 없는 분류에선 뜻이 없다. */
+              <div className={styles.presetBar}>
+                <div className={styles.presetHeaderRow}>
+                  <button type="button" className={styles.savedFeedBack} onClick={exitGroupFeed}>‹ 홈</button>
+                  <div style={{ flex: 1 }} />
+                  <div className={styles.levelProgressChip}>
+                    {groupFeed.group.sound} {groupFeed.group.label} · {groupFeed.clips.length}개
+                  </div>
+                </div>
+              </div>
+            ) : savedFeedSnapshot ? (
               <div className={styles.presetBar}>
                 <div className={styles.presetHeaderRow}>
                   <button type="button" className={styles.savedFeedBack} onClick={exitSavedFeed}>‹ 저장함</button>
@@ -2165,7 +2295,7 @@ export default function ShortsPage() {
 
             {/* 상황 필터 — 이번 스텝에 둘 이상의 카테고리가 있을 때만 낸다.
                 누르면 그 상황의 장면만 본다(진도·완료 판정은 그대로). */}
-            {activeTab === 'shorts' && !savedFeedSnapshot && categoryChips.length > 1 && (
+            {activeTab === 'shorts' && !savedFeedSnapshot && !groupFeed && categoryChips.length > 1 && (
               <div className={styles.catFilterBar}>
                 <button
                   type="button"
@@ -2189,7 +2319,9 @@ export default function ShortsPage() {
 
             {/* 통합 쇼츠 상단 스트립: 세션 진행(⑧) · 연속 학습 게이지(⑥) · 핸즈프리(⑦).
                 저장 피드 모드에선 세션·목표 게이지가 저장 목록 기준이라 혼란스러우니 숨긴다. */}
-            {activeTab === 'shorts' && !savedFeedSnapshot && feedClips.length > 0 && (() => {
+            {/* 분류 피드에선 "오늘의 스픽"·목표 게이지를 숨긴다 — 듣기 전용
+                클립에는 통과라는 개념이 없어서 0/8이 그대로 멈춰 있다. */}
+            {activeTab === 'shorts' && !savedFeedSnapshot && !groupFeed && feedClips.length > 0 && (() => {
               const sessionClips = feedClips.slice(0, 8);
               const doneCount = sessionClips.filter(c => spokenDone[c.clip_id]).length;
               const remaining = Math.max(0, DAILY_GOAL_SEC - dailyStudied);
@@ -2353,7 +2485,7 @@ export default function ShortsPage() {
                           {/* 하단 컨트롤러 — Speak 버튼은 컨트롤바 바로 위에 고정 */}
                           <div className={styles.bottomSection}>
 
-                            {speakMode[clip.clip_id] && !speakStage[clip.clip_id] && !isExpressionPassedInItsLevel(passedExprByLevel, clip) && (
+                            {isSpeakable(clip) && speakMode[clip.clip_id] && !speakStage[clip.clip_id] && !isExpressionPassedInItsLevel(passedExprByLevel, clip) && (
                               <div className={styles.actionArea}>
                                 <div className={styles.speakHintText}>
                                   🎙️ 지정 시점에서 자동으로 멈추면 말하기가 시작됩니다
@@ -2368,7 +2500,9 @@ export default function ShortsPage() {
                                 아무 일이 없어 "Speak이 안 된다"로 읽힌다(체험단 1일차 실측).
                                 대신 왜 말할 게 없는지 칩으로 알려 준다. */}
                             {isCurrentActive && !speakStage[clip.clip_id] && !speakMode[clip.clip_id] && (
-                              isExpressionPassedInItsLevel(passedExprByLevel, clip) ? (
+                              !isSpeakable(clip) ? (
+                                <div className={styles.speakDoneChip}>🎧 듣기 전용</div>
+                              ) : isExpressionPassedInItsLevel(passedExprByLevel, clip) ? (
                                 <div className={styles.speakDoneChip}>✓ 통과한 표현 · 듣기만</div>
                               ) : (
                                 <>
@@ -2614,8 +2748,11 @@ export default function ShortsPage() {
             </div>
           )}
 
-          {/* 홈 탭 — 브랜드 소개 + 사용법(가이드 영상) 단 두 가지.
-              바로가기 카드·훈련 시작 버튼은 하단 탭과 중복이라 걷어냈다. */}
+          {/* 홈 탭 — 브랜드 소개 + 분류 런처 + 사용법(텍스트 링크).
+              예전 주석은 "바로가기는 하단 탭과 중복"이라 입구를 뺐다고 적고
+              있었는데, 2026-12-03에 반례가 나왔다: 그날 앱을 연 유일한 선수가
+              홈에서 tab_dwell 만 남기고 쇼츠에 들어가지 않은 채 이탈했다.
+              하단 탭 "쇼츠"는 들어가 보기 전까지 소리를 내야 하는지 알 수 없다. */}
           {activeTab === 'home' && (
             <div className={styles.homeTab}>
               {/* 브랜드부터 문구까지 한 덩어리로 묶어 화면 가운데에 세운다.
@@ -2644,6 +2781,63 @@ export default function ShortsPage() {
                 <p className={styles.homeIntroKicker}>
                   자, 그럼 이제 영어를 <span className={styles.homeKickerPun}>tal-tal</span> 털어볼까요?
                 </p>
+
+                {/* 분류 런처 — 카드 3장 + 소리 조건 + 시작하기.
+                    콘텐츠가 있는 분류만 렌더한다. 하나뿐이면 목록을 숨기고
+                    버튼만 남긴다 — 고를 게 없는 목록은 결정을 요구하는
+                    모양만 남는다. */}
+                {groupCards.length > 0 && (
+                  <div className={styles.homeLauncher}>
+                    {groupCards.length > 1 && (
+                      <div className={styles.homeGroupList}>
+                        {groupCards.map(({ group, clips: gClips }) => {
+                          const on = pickedGroup === group.key;
+                          const vId = getYoutubeId(gClips[0]?.youtube_url || '');
+                          return (
+                            <button
+                              key={group.key}
+                              type="button"
+                              className={`${styles.homeGroupCard} ${on ? styles.homeGroupCardOn : ''}`}
+                              aria-pressed={on}
+                              onClick={() => setPickedGroup(group.key)}
+                            >
+                              <span className={styles.homeGroupThumb}>
+                                {vId && (
+                                  <img src={thumbUrl(vId)} alt="" loading="lazy" />
+                                )}
+                              </span>
+                              <span className={styles.homeGroupText}>
+                                <span className={styles.homeGroupName}>
+                                  {group.label}
+                                  <span className={styles.homeGroupCount}>{gClips.length}개</span>
+                                </span>
+                                <span className={styles.homeGroupDesc}>{group.desc}</span>
+                              </span>
+                              {/* 소리 조건 — B안의 핵심. 아이콘만 보고 고를 수 있어야 한다 */}
+                              <span
+                                className={styles.homeGroupSound}
+                                aria-label={group.sound === '🎤' ? '소리를 내서 말해요' : '이어폰으로 듣기만 해요'}
+                              >
+                                {group.sound}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      className={styles.homeStartBtn}
+                      onClick={() => enterGroupFeed(groupCards.length > 1 ? pickedGroup : groupCards[0].group.key)}
+                    >
+                      시작하기
+                    </button>
+
+                    {/* 합숙방에서 폰을 켠 선수가 가장 먼저 확인하고 싶은 것 */}
+                    <p className={styles.homeQuietNote}>이어폰만 있으면 조용히 할 수 있어요</p>
+                  </div>
+                )}
 
                 <button
                   type="button"
