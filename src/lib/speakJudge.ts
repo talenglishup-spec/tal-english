@@ -239,6 +239,40 @@ const SILENCE_HALLUCINATIONS = new Set([
 ]);
 
 /**
+ * whisper 학습 데이터에 섞인 자막 제작자·광고 문구. 무음이면 이걸 그대로 뱉는다.
+ * 실측(12/07 김도현) — 두 후보가 `프롬프트 되뇌기 | Learn English for free
+ * www.engvid.com` 이었다. 앞 후보는 걸러졌지만 뒤 후보가 살아남아, 선수는
+ * 소리를 못 낸 것이 아니라 **틀린 발음**으로 기록됐다.
+ *
+ * 낱말 목록으로 쫓지 않고 "주소가 들어 있나"로 본다 — 축구 지시에 웹 주소가
+ * 들어갈 일은 없고, 이 환각군(engvid·amara.org·자막 제작자 표기)은 전부
+ * 주소나 고정 문구를 달고 나온다. 새 문구가 나와도 같이 걸린다.
+ */
+const PROMO_HALLUCINATION =
+  /(https?:\/\/|www\.|\.com|\.org|\.net|engvid|amara|subtitle[sd]?\s+by|subscribe)/i;
+
+/**
+ * STT 프롬프트를 그대로 되뇌었는가.
+ *
+ * 전에는 프롬프트에서 뽑은 세 조각('korean learner' 등)을 하드코딩해 뒀다.
+ * 프롬프트를 고치면 조용히 안 걸리게 되므로, 실제 프롬프트 상수에서 비교할
+ * 낱말을 뽑는다. 프롬프트가 바뀌면 이쪽도 따라 바뀐다.
+ */
+const PROMPT_WORDS: string[][] = [STT_PROMPT, WHISPER_PROMPT].map(p =>
+  p.toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(w => w.length > 3));
+
+function echoesPrompt(flat: string): boolean {
+  const said = new Set(flat.split(' '));
+  return PROMPT_WORDS.some(words => {
+    if (words.length === 0) return false;
+    const hit = words.filter(w => said.has(w)).length;
+    // 프롬프트 낱말의 절반 이상이 그대로 나오면 되뇌기로 본다. 축구 지시는
+    // 길어도 열 단어 안쪽이라 우연히 이만큼 겹치지 않는다.
+    return hit >= Math.max(4, Math.ceil(words.length / 2));
+  });
+}
+
+/**
  * 한글도 라틴도 아닌 문자(싱할라·말라얄람·일본어 등)가 섞여 있는가.
  * tsconfig target이 ES2017이라 \p{L} 유니코드 속성을 못 써서 코드포인트로 본다.
  */
@@ -263,8 +297,11 @@ export function isNoiseTranscript(text: string): boolean {
   const flat = text.toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
   if (flat) {
     if (SILENCE_HALLUCINATIONS.has(flat)) return true;
+    // 자막·광고 환각은 원문에서 본다 — flat 은 숫자와 '.'을 지워
+    // 'www.engvid.com' 이 'www engvid com' 으로 풀리기 때문이다.
+    if (PROMO_HALLUCINATION.test(text)) return true;
     // 무음에서 주 모델이 프롬프트 문장을 그대로 되뇌는 경우(실측)
-    return flat.includes('korean learner') || flat.includes('english words only') || flat.includes('korean script');
+    return echoesPrompt(flat);
   }
   // 여기 오면 영문이 한 글자도 없는 받아쓰기다.
   //  - 한글만 있는 경우: 한국식 발음을 주 모델이 한글로 적은 것이라 노이즈가

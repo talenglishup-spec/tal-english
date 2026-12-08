@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   fuzzyEq, judgeTranscript, pickBestTranscript, isNoiseTranscript, STT_PROMPT,
+  WHISPER_PROMPT,
 } from '../src/lib/speakJudge.ts';
 
 // ── 짧은 단어: 모음 차이는 허용, 자음 차이는 탈락 ──────────────
@@ -76,6 +77,33 @@ test('무음 환각 문장은 발화 없음으로 본다', () => {
 test('실측: 무음 파일의 두 받아쓰기 모두 탈락', () => {
   const r = pickBestTranscript('Man on!', [STT_PROMPT, 'Learn English for free www.engvid.com']);
   assert.equal(r.passed, false);
+  // 떨어지는 것만으로는 부족하다. 소리를 못 낸 것과 틀리게 말한 것을 갈라야
+  // 하는데, engvid 환각이 안 걸려서 받아쓰기가 그대로 남았다 — 선수에게는
+  // "틀렸다"로, 기록에는 stt_text 로 남았다(실측 12/07).
+  assert.equal(r.transcript, '');
+});
+
+test('자막·광고 환각은 발화 없음으로 본다', () => {
+  assert.ok(isNoiseTranscript('Learn English for free www.engvid.com'));
+  assert.ok(isNoiseTranscript('Subtitles by the Amara.org community'));
+  assert.ok(isNoiseTranscript('Subtitled by https://example.org'));
+  assert.ok(isNoiseTranscript('Please subscribe to my channel'));
+  // 축구 지시에는 주소가 없다 — 정상 발화를 환각으로 잡으면 안 된다
+  assert.equal(isNoiseTranscript('Man on!'), false);
+  assert.equal(isNoiseTranscript('Get all the way and cut through.'), false);
+  assert.equal(isNoiseTranscript('We need to defend better.'), false);
+});
+
+test('프롬프트 되뇌기는 프롬프트 상수에서 찾아낸다', () => {
+  // 하드코딩한 조각이 아니라 상수에서 낱말을 뽑으므로, 프롬프트를 고쳐도
+  // 계속 걸려야 한다. 두 모델의 프롬프트 모두.
+  assert.ok(isNoiseTranscript(STT_PROMPT));
+  assert.ok(isNoiseTranscript(WHISPER_PROMPT));
+  assert.ok(isNoiseTranscript('Short English football training phrase'));
+  assert.ok(isNoiseTranscript('the audio is a short spoken english phrase from football training'));
+  // 프롬프트와 낱말 몇 개 겹치는 정상 발화는 통과해야 한다
+  assert.equal(isNoiseTranscript('Short!'), false);
+  assert.equal(isNoiseTranscript('English, please!'), false);
 });
 
 test('정답 단어가 들어간 환각도 무음이면 탈락 — "Behind you!" 에 "you"', () => {
