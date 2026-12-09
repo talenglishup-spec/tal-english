@@ -3408,11 +3408,6 @@
   color: var(--text-dark);
 }
 
-.homeGroupCount {
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  color: var(--text-muted);
-}
 
 .homeGroupDesc {
   font-size: var(--fs-xs);

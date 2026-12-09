@@ -2819,9 +2819,17 @@ export default function ShortsPage() {
                                 )}
                               </span>
                               <span className={styles.homeGroupText}>
+                                {/* 개수는 쓰지 않는다.
+                                    경기 카드는 catalog 를 세어 95개라고 적었지만,
+                                    눌러서 들어가는 곳은 레벨 게이트가 걸린 쇼츠
+                                    피드다 — 레벨 1-10 선수에게는 20개뿐이다.
+                                    바르게 세려면 홈 첫 화면에서 통과 기록을
+                                    기다려야 하고, 그래도 숫자가 선택을 바꾸지는
+                                    않는다. 고를 때 필요한 건 '소리를 내야 하나'
+                                    뿐이고 그건 🎤/🎧 아이콘이 말한다.
+                                    피드 안 헤더의 개수는 실제 피드 길이라 남긴다. */}
                                 <span className={styles.homeGroupName}>
                                   {group.label}
-                                  <span className={styles.homeGroupCount}>{gClips.length}개</span>
                                 </span>
                                 <span className={styles.homeGroupDesc}>{group.desc}</span>
                               </span>
