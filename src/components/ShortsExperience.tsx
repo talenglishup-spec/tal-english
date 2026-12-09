@@ -15,6 +15,7 @@ import PushSettings from '@/components/PushSettings';
 import { STAFF_EMAILS } from '@/lib/staff';
 import { splitCaption, captionText } from '@/lib/caption';
 import { pickFromPools } from '@/lib/clipLookup';
+import { shuffleByVideo } from '@/lib/clipShuffle';
 import { sortClipsByLevel, getCurrentLevel, clipsOfLevel, getLevels, isLevelCleared, levelLabel, expressionsOfLevel, levelProgress, getUnlockedLevels, expressionKeyOf, passedExpressionKeysByLevel, isExpressionPassedInItsLevel, isExpressionPassed } from '@/lib/levels';
 import { initSessionTracking, trackTabEnter, trackClipView, trackEvent } from '@/lib/track';
 
@@ -1795,9 +1796,24 @@ export default function ShortsPage() {
       return;
     }
 
-    const first = card.clips[0];
+    // 듣기 트랙은 들어올 때마다 순서를 섞는다 — 레벨이 없어서 시트 순서를
+    // 그대로 쓰면 올 때마다 같은 클립으로 시작한다.
+    //
+    // 평평하게 섞지 않고 영상 단위로 섞는다. 인터뷰 35개가 영상 5편,
+    // 라커룸 27개가 3편에 몰려 있어서 다 섞으면 거의 매 스와이프가
+    // loadVideoById 가 된다. clipShuffle 의 주석 참고.
+    //
+    // 섞는 건 여기 한 번뿐이다. 결과를 groupFeed 에 담아 두므로 스크롤
+    // 중에는 순서가 고정된다 — 렌더마다 섞으면 같은 클립을 두 번 보거나
+    // 건너뛴다.
+    const ordered = shuffleByVideo(
+      card.clips,
+      (c: any) => getYoutubeId(String(c?.youtube_url || '')) || String(c?.youtube_url || ''),
+    );
+
+    const first = ordered[0];
     if (!first) return;
-    setGroupFeed({ group: card.group, clips: card.clips });
+    setGroupFeed({ group: card.group, clips: ordered });
     activePresetIdRef.current = first.clip_id;   // feedClips 변경 effect의 리셋 방지
     setActivePresetId(first.clip_id);
     activeTabRef.current = 'shorts';
