@@ -417,9 +417,26 @@
    max()는 화면이 매우 짧을 때 카드 밖으로 밀려나지 않게 하는 안전장치. */
 .captionGroup {
   position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: max(2px, calc(50cqh - 28.125cqw - 50px));
+  /* 좌우 8px — 예전 16px 과 .captionCard 의 가로 12px 이 겹쳐 글자가 쓸 폭을
+     한쪽에서만 28px 깎아먹었다. 폭이 좁아지면 줄이 늘고, 줄이 늘면 영상을 덮는다. */
+  left: 8px;
+  right: 8px;
+  /* 자막의 "위"를 영상 하단 가장자리에 붙인다 — 몇 줄이 되든 영상을 덮지 않는다.
+
+     예전에는 bottom 으로 "영상 하단보다 50px 아래"에 자막 바닥을 두었다.
+     자막은 바닥에서 위로 자라므로 자막 높이가 50px 을 넘는 만큼 영상을 덮었고,
+     인터뷰 자막은 영어 2줄 + 한글 2줄이라 360px 폰에서 자막 높이가 116px,
+     즉 영상(202px)의 33% 가 가려졌다. 경기 자막도 중앙값 24px 이 가려졌다.
+
+     레터박스(영상 위아래 검은 띠)가 그만큼 깊지 않은 화면에서는 자막이
+     .bottomSection(좌하단 Speak 버튼)까지 내려가 겹치므로 min() 으로 막는다.
+     160px = 자막 97px + Speak 56px(버튼 38 + padding-bottom 18) + 여유 7px.
+     (97px 은 아래 트림을 거친 뒤 전체 155 클립을 320~430px 폭에서 실측한 최대값.)
+
+     영상 아래 레터박스가 160px 보다 얕으면 자막이 영상으로 올라오지만, 그래도
+     지금보다 덜 가린다 — 지금 가림은 "자막높이 − 24px"(트림 전 기준)이고
+     그때의 가림은 "자막높이 − 레터박스"이므로, 레터박스가 24px 만 넘으면 이긴다. */
+  top: min(calc(50cqh + 28.125cqw), calc(100cqh - 160px));
   z-index: 1;
   display: flex;
   flex-direction: column;
@@ -553,7 +570,9 @@
   background: transparent;
   border: none;
   border-radius: 0;
-  padding: 8px 12px;
+  /* 세로 8px 은 자막 블록을 16px 키웠고, 가로 12px 은 .captionGroup 여백과
+     칩 자체 여백 위에 3중으로 겹쳤다. 배경이 없는 칸이라 둘 다 필요 없다. */
+  padding: 2px 0;
   text-align: center;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
@@ -573,13 +592,15 @@
   font-size: clamp(14px, 4.3cqw, 18px);
   font-weight: 800;
   color: #ffffff;
-  line-height: 1.45;
+  /* 1.45 -> 1.3: 두 줄 자막에서 6px 가까이 줄어든다. 영어 대문자 높이 기준으로
+     1.3 이면 줄끼리 붙지 않는다 (한글이 섞이지 않는 줄이라 디센더가 얕다). */
+  line-height: 1.3;
   letter-spacing: -0.02em;
   /* 글자 폭만큼만 감싸는 옅은 회색 반투명 박스 (전체 폭 박스 아님) */
   width: fit-content;
   max-width: 100%;
-  margin: 0 auto 6px;
-  padding: 3px 12px;
+  margin: 0 auto 4px;
+  padding: 2px 10px;
   border-radius: 8px;
   background: rgba(55, 55, 55, 0.45);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
@@ -599,12 +620,12 @@
   font-size: 14px;
   color: rgba(255, 255, 255, 0.94);
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.3;
   /* 글자 폭만큼만 감싸는 옅은 회색 반투명 박스 (전체 폭 박스 아님) */
   width: fit-content;
   max-width: 100%;
   margin: 0 auto;
-  padding: 2px 10px;
+  padding: 1px 9px;
   border-radius: 7px;
   background: rgba(55, 55, 55, 0.45);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
