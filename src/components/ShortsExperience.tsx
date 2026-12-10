@@ -306,6 +306,11 @@ export default function ShortsPage() {
 
   // 모범답안 억양 선택 (AI TTS: 미국식/영국식) — localStorage에 유지
   const [accent, setAccentState] = useState<'us' | 'uk'>('us');
+  // AI 모범 답안 재생에 실패한 클립 → "모범 답안 준비 중" 표시.
+  // 예전엔 실패하면 영상 구간을 소리와 함께 재생했는데, 그때 흰 Speak 패널이
+  // 영상을 덮고 있어 "가려진 플레이어의 소리만" 나갔다(Developer Policies
+  // III.I.9 화면에 없는 플레이어 재생, III.I.7 오디오 분리 사용). 폴백을 없앴다.
+  const [modelPending, setModelPending] = useState<Record<string, boolean>>({});
   const modelAudioRef = useRef<HTMLAudioElement | null>(null);
   useEffect(() => {
     const saved = typeof window !== 'undefined' ? localStorage.getItem('tal_accent') : null;
@@ -455,7 +460,7 @@ export default function ShortsPage() {
   const monitor = useShortsMonitor();
 
   const activeRecordIntervalRef = useRef<any>(null);
-  const modelWatchRef = useRef<any>(null);      // 모범 답안(영상 구간) 재생 감시 인터벌
+  const modelWatchRef = useRef<any>(null);      // (예전 영상 소리 폴백용 감시 인터벌 — 정리 코드만 남음)
   const myAudioElRef = useRef<HTMLAudioElement | null>(null); // 내 발음 재생 엘리먼트
   const myAudioUrlRef = useRef<string | null>(null);
   // 녹음 URL 교체 — 이전 blob URL 해제는 여기서만 한다. 예전엔
@@ -1940,69 +1945,38 @@ export default function ShortsPage() {
     }
   };
 
-  // 리뷰: 모범 답안 듣기 — AI TTS 우선, URL이 없으면 영상 원음 폴백.
+  // 리뷰: 모범 답안 듣기 — AI 음성(ElevenLabs 사전생성)만 재생한다.
+  // 음성이 없거나 재생에 실패하면 영상 소리로 대신하지 않고 "모범 답안 준비 중"을
+  // 띄운다(위 modelPending 주석 참고).
   // which를 넘기면 그 억양을 바로 재생한다(토글 상태를 바꾼 뒤 다시 눌러야
   // 하는 2단계 조작을 없애, 버튼 한 번 = 그 발음 재생으로 단순화).
   const playModelAnswer = (clipId: string, which?: 'us' | 'uk') => {
     const clip = findClip(clipId);
     if (!clip) return;
 
-    // 진행 중인 TTS/영상 감시 정리
     if (modelAudioRef.current) {
       try { modelAudioRef.current.pause(); } catch (e) {}
       modelAudioRef.current = null;
     }
-    if (modelWatchRef.current) { clearInterval(modelWatchRef.current); modelWatchRef.current = null; }
 
-    // ① AI 모범답안 (ElevenLabs 사전생성)
     const pick = which || accent;
     if (which) setAccent(which); // 다음 클립에서도 방금 고른 발음을 유지
     const ttsUrl = pick === 'us' ? clip.model_audio_us : clip.model_audio_uk;
-    if (ttsUrl) {
-      const player = getPlayer();
-      if (player && player.pauseVideo) {
-        try { player.pauseVideo(); } catch (e) {}
-      }
-      const audio = new Audio(ttsUrl);
-      modelAudioRef.current = audio;
-      audio.play().catch(err => {
-        console.error('[model-audio] TTS 재생 실패, 영상 폴백:', err);
-        playModelAnswerFromVideo(clipId);
-      });
-      return;
-    }
+    const markPending = () => setModelPending(prev => ({ ...prev, [clipId]: true }));
+    if (!ttsUrl) { markPending(); return; }
 
-    // ② 폴백: 영상의 해당 구간(start~pause_at)을 소리와 함께 재생
-    playModelAnswerFromVideo(clipId);
-  };
-
-  const playModelAnswerFromVideo = (clipId: string) => {
     const player = getPlayer();
-    const clip = findClip(clipId);
-    if (!player || !clip) return;
-
-    const start = Number(clip.start_sec || 0);
-    const pauseAt = Number(clip.pause_at || start + 2.5);
-
-    if (modelWatchRef.current) { clearInterval(modelWatchRef.current); modelWatchRef.current = null; }
-    try {
-      player.setPlaybackRate(1.0);
-      player.unMute();
-      player.seekTo(start, true);
-      player.playVideo();
-    } catch (e) {}
-
-    modelWatchRef.current = setInterval(() => {
-      const p = getPlayer();
-      if (!p || !p.getCurrentTime) return;
-      let t = 0;
-      try { t = p.getCurrentTime() || 0; } catch (e) {}
-      if (t >= pauseAt) {
-        clearInterval(modelWatchRef.current);
-        modelWatchRef.current = null;
-        try { p.pauseVideo(); } catch (e) {}
-      }
-    }, 80);
+    if (player && player.pauseVideo) {
+      try { player.pauseVideo(); } catch (e) {}
+    }
+    const audio = new Audio(ttsUrl);
+    modelAudioRef.current = audio;
+    // 재생 시작 실패(파일 없음·차단) — play() 가 거부된다.
+    audio.play()
+      .then(() => setModelPending(prev => (prev[clipId] ? { ...prev, [clipId]: false } : prev)))
+      .catch(err => { console.error('[model-audio] AI 모범 답안 재생 실패:', err); markPending(); });
+    // 재생 도중 끊김(네트워크)
+    audio.onerror = () => { console.error('[model-audio] AI 모범 답안 로드 오류'); markPending(); };
   };
 
   // 🎙️ 버튼: 이 클립을 1회성 스픽 모드로 전환.
@@ -2748,7 +2722,8 @@ export default function ShortsPage() {
                           {/* ③ AI 모범 발음 듣기 — 왼쪽에 미국/영국을 세로로 쌓고,
                               그 오른쪽에 내 발음을 둔다. 각 억양은 AI 오디오가 있는
                               클립에서만 노출하며 누르면 AI 발음만 재생한다(영상 원음
-                              폴백 없음 — URL이 있는 버튼만 그린다). */}
+                              폴백 없음). 음성이 하나도 없거나 재생에 실패하면
+                              "모범 답안 준비 중"을 보인다. */}
                           <div className={styles.rvListenRow}>
                             <div className={styles.rvAccentCol}>
                               {sc.model_audio_us && (
@@ -2760,6 +2735,9 @@ export default function ShortsPage() {
                                 <button type="button" className={styles.rvListenBtn} onClick={() => playModelAnswer(sc.clip_id, 'uk')}>
                                   <span className={styles.rvListenIcon}>🔊</span>🇬🇧 영국 발음
                                 </button>
+                              )}
+                              {((!sc.model_audio_us && !sc.model_audio_uk) || modelPending[sc.clip_id]) && (
+                                <span className={styles.rvModelPending}>모범 답안 준비 중</span>
                               )}
                             </div>
                             <button

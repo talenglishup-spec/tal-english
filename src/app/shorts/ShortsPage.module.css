@@ -1117,6 +1117,13 @@
 .rvListenBtn:active { opacity: 0.6; }
 .rvListenBtn:disabled { opacity: 0.35; cursor: default; }
 .rvListenIcon { font-size: 16px; line-height: 1; }
+.rvModelPending {
+  /* AI 모범 답안이 없거나 재생에 실패했을 때 — 버튼 자리에 조용히 둔다. */
+  padding: 8px 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
 
 .rvHint {
   font-size: 13px;
