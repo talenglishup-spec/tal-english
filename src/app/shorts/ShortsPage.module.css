@@ -599,8 +599,17 @@
    경기에서는 띠가 좁아 Speak 와 저장·공유를 영상 위로 올릴 수밖에 없었다.
    여기서는 띠가 넉넉하므로 전부 띠 안에 넣는다 — 영상을 하나도 덮지 않는다. */
 .stageRoomy .bottomSection {
-  /* 자막 아래, 카드 바닥 — 유튜브 컨트롤바(var(--yt-bottom))는 카드 밖이다. */
-  bottom: 18px;
+  /* 자막 바로 아래에 붙인다 — 카드 바닥 기준이 아니라 "영상 하단" 기준이다.
+     카드 바닥에 붙여 두면 일시정지 때 유튜브 추천 영상 줄과 맞닿고, 그렇다고
+     고정 px 로 올리면 좁은 화면(320x600)에서 자막을 파고든다(실측 6px).
+
+     106px = 자막과의 틈 4px + 자막 최대 높이 94px + 틈 8px.
+     94px 은 155클립을 320~430px 폭에서 잰 최대값이라, 어떤 자막이 와도
+     겹치지 않으면서 자막과의 거리가 화면 크기와 무관하게 일정하다.
+     min() 은 카드 밖으로 나가지 않게 하는 안전장치. */
+  bottom: auto;
+  top: min(calc(50cqh + 28.125cqw - var(--yt-top) + 106px),
+           calc(100cqh - var(--yt-top) - var(--yt-bottom) - 56px));
 }
 
 .stageRoomy .captionGroup {
@@ -610,10 +619,12 @@
 }
 
 .stageRoomy .actionRail {
-  /* 영상 위 띠, 상단 메타 바(28px) 위로 4px 띄워 올린다. */
+  /* 영상 위 띠. 상단 메타 바(28px) 바로 위에 두면 아래쪽에만 몰려 보이고
+     위로는 유튜브 제목까지 60px 이 빈다 — 28px 더 올려 띠 가운데로 옮긴다.
+     (유튜브 제목 아래 가장자리와 25px 떨어진다.) */
   top: auto;
   transform: none;
-  bottom: calc(50cqh + 28.125cqw - var(--yt-bottom) + 36px);
+  bottom: calc(50cqh + 28.125cqw - var(--yt-bottom) + 64px);
   flex-direction: row;
   align-items: flex-end;
 }
