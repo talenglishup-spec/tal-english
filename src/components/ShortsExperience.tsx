@@ -12,6 +12,7 @@ import styles from '@/app/shorts/ShortsPage.module.css';
 import ChallengeDrill from '@/components/ChallengeDrill';
 import CollectionBoard from '@/components/CollectionBoard';
 import PushSettings from '@/components/PushSettings';
+import { isPhoneLandscape, onOrientationChange } from '@/lib/phoneLandscape';
 import { STAFF_EMAILS } from '@/lib/staff';
 import { splitCaption, captionText } from '@/lib/caption';
 import { pickFromPools } from '@/lib/clipLookup';
@@ -386,6 +387,21 @@ export default function ShortsPage() {
   const backReadyRef = useRef(false);           // back이 warm(일시정지 대기) 상태인가
   const backPauseTimerRef = useRef<any>(null);  // 프리버퍼 상한 도달 시 back 정지 타이머
   const soundRestoreTriedRef = useRef<Record<string, boolean>>({}); // clipId → unMute 시도 1회 제한
+
+  // 폰을 가로로 눕히면 재생을 멈춘다. RotateGuard(layout)가 <main> 을 숨기지만
+  // 숨기기만 하면 소리가 계속 나고, "화면에 없는 플레이어가 재생"하는 상태가 된다
+  // (Developer Policies III.I.9). 판정은 RotateGuard 와 같은 isPhoneLandscape.
+  useEffect(() => {
+    const pauseIfLandscape = () => {
+      if (!isPhoneLandscape()) return;
+      try { playerARef.current?.pauseVideo?.(); } catch (e) {}
+      try { playerBRef.current?.pauseVideo?.(); } catch (e) {}
+    };
+    pauseIfLandscape();
+    const off = onOrientationChange(pauseIfLandscape);
+    window.addEventListener('resize', pauseIfLandscape);
+    return () => { off(); window.removeEventListener('resize', pauseIfLandscape); };
+  }, []);
 
   // 어느 host가 앞/뒤인지 DOM 스타일로 직접 토글(React 리렌더 없이 — YT가
   // host 자식 iframe을 직접 관리하므로 재조정 충돌을 피한다).
@@ -963,10 +979,26 @@ export default function ShortsPage() {
 
     const playerVars = {
       autoplay: 0,
-      // controls:1 — 네이티브 컨트롤(재생/정지·진행바·볼륨·전체화면·YouTube
-      // 로고)을 노출한다. Developer Policy III.I.4 / RMF는 이 컨트롤을 숨기는
-      // 것(controls:0)을 금지하므로 반드시 1을 유지한다. (back도 동일 준수)
-      controls: 1,
+      // controls:0 — 아래 컨트롤바(진행바·볼륨·설정·전체화면)를 끈다.
+      //
+      // 예전 주석은 "III.I.4 / RMF 가 controls:0 을 금지한다"고 했다. III.I.4 는
+      // 실재하는 조항이지만(Developer Policies, Additional Prohibitions) 내용은
+      // "플레이어에 나타나는 링크를 제거·가리기·비활성화하지 말 것"이고, controls 는
+      // IFrame API 문서에 0/1 로 명시된 지원 파라미터다(RMF "YouTube Player
+      // attributes": 문서에 있는 변경은 허용).
+      //
+      // 실측(2026-12-10): controls:0 이어도 유튜브는 영상 안에 채널·제목 링크,
+      // 공유, YouTube 로고를 그대로 그린다 — 사라지는 건 컨트롤바뿐이다.
+      // 그 링크들이 우리 터치 레이어에 막히지 않도록 .shortsContainer 에
+      // clip-path 구멍을 뚫어 둔다(III.I.4 가 지키라는 게 바로 이것).
+      //
+      // 우리가 대신하는 것 / 일부러 두지 않는 것:
+      //   · 재생/정지 → .centerSection 중앙 탭
+      //   · 전체화면  → 두지 않는다. 영상은 이미 폭을 꽉 채우고, 더 넓히면
+      //                 자막과 Speak 가 있는 띠를 가린다.
+      //   · 진행바    → 두지 않는다. 클립 중앙값 3.9초(141개 실측)라 의미 없고,
+      //                 전 클립이 pause_at 에서 멈추므로 멈춘 바가 더 혼란스럽다.
+      controls: 0,
       iv_load_policy: 3,
       cc_load_policy: 0,
       rel: 0,
@@ -979,6 +1011,12 @@ export default function ShortsPage() {
 
     const onState = (slot: 'A' | 'B', event: any) => {
       const state = event.data;
+      // 가로로 눕힌 채 재생이 "시작"되는 경우(가로로 앱을 열었을 때 onReady 의
+      // 첫 재생, 프리버퍼 등)도 막는다 — 위 effect 는 방향이 "바뀔 때"만 돈다.
+      if (state === YT.PlayerState.PLAYING && isPhoneLandscape()) {
+        try { event.target.pauseVideo(); } catch (e) {}
+        return;
+      }
       if (!isFrontSlot(slot)) {
         // BACK: 프리버퍼 중. muted로 재생해 버퍼를 채우되, PREBUFFER_MAX_SEC초
         // 뒤 정지해 데이터를 아낀다(예전엔 영상 끝까지 재생 → 데이터 폭식).
@@ -2377,9 +2415,9 @@ export default function ShortsPage() {
                 컨테이너는 pointer-events:none — 터치는 iframe이 받고(네이티브
                 컨트롤 클릭 가능), 스와이프는 스크롤 체이닝으로 피드를 굴린다. */}
             {/* 분류 피드(인터뷰·라커룸)는 위에 레벨·진도·게이지가 없어 스테이지가
-                길다 — 영상 위아래 띠가 깊어져 Speak·저장·공유를 영상 밖에 둘 수 있다.
-                경기 피드는 띠가 좁아 그럴 수 없다(.stageRoomy 주석 참고). */}
-            <div className={`${styles.stageWrap} ${groupFeed ? styles.stageRoomy : ''}`}>
+                길다. 2026-12-10 플레이어를 영상 상자 크기로 줄이면서 경기 피드도
+                띠가 180px 넘게 남아, 두 피드가 같은 배치 규칙을 쓴다. */}
+            <div className={styles.stageWrap}>
               <div className={styles.playerLayer}>
                 {/* 2-플레이어 풀: A/B가 겹쳐 있고 front만 보인다(applyFrontVisual이
                     opacity·z·pointer-events를 직접 토글). back은 가려진 채 다음
@@ -2467,6 +2505,10 @@ export default function ShortsPage() {
                             </div>
                           )}
 
+                          {/* 영상 아래 띠 — 자막과 Speak 를 흐름으로 쌓는다.
+                              Speak 가 자막 높이를 알아서 피하므로, 예전처럼
+                              "자막 최대 높이"를 px 로 박아 둘 필요가 없다. */}
+                          <div className={styles.belowVideo}>
                           {/* 자막 — 영상 바로 아래 검은 배경에 고정 */}
                           <div className={styles.captionGroup}>
                             <div className={styles.captionCard}>
@@ -2494,7 +2536,8 @@ export default function ShortsPage() {
                             </div>
                           </div>
 
-                          {/* 하단 컨트롤러 — Speak 버튼은 컨트롤바 바로 위에 고정 */}
+                          {/* 하단 줄 — 왼쪽 Speak/듣기 전용, 오른쪽 출처 링크 */}
+                          <div className={styles.belowFoot}>
                           <div className={styles.bottomSection}>
 
                             {isSpeakable(clip) && speakMode[clip.clip_id] && !speakStage[clip.clip_id] && !isExpressionPassedInItsLevel(passedExprByLevel, clip) && (
@@ -2540,10 +2583,24 @@ export default function ShortsPage() {
                               )
                             )}
                           </div>
+                          {/* 출처 표시 겸 유튜브로 나가는 링크. 유튜브 로고는
+                              재생 중에 숨으므로, 출처가 늘 보이도록 한 줄 더 둔다
+                              (Developer Policies III.F.2.a — YouTube 가 출처임을
+                              분명히 할 것). */}
+                          <a
+                            className={styles.ytLink}
+                            href={`https://www.youtube.com/watch?v=${getYoutubeId(clip.youtube_url)}&t=${Math.max(0, Math.floor(Number(clip.start_sec || 0)))}s`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            ▶ YouTube에서 보기
+                          </a>
+                          </div>
+                          </div>
 
-                          {/* 우측 하단 액션 레일 — 저장(북마크) + 공유. 영상 아래
-                              검은 배경 밴드의 우측에 둬서 영상 내용·YouTube 로고·
-                              컨트롤바를 가리지 않는다(왼쪽 Speak와 좌우 균형). */}
+                          {/* 위 띠 오른쪽 액션 레일 — 저장(북마크) + 공유.
+                              영상 위가 아니라 플레이어 바깥 띠에 둔다. */}
                           {isCurrentActive && (
                             <div className={styles.actionRail}>
                               <button

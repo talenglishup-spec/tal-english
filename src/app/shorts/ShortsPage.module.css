@@ -217,32 +217,44 @@
   flex: 1;
   overflow: hidden;
   background: #000;
-  /* 오버레이 요소를 "영상 가장자리" 기준으로 앉히기 위한 쿼리 컨테이너.
-     16:9 영상은 폭에 맞춰 렌더되고 세로 중앙 정렬되므로
-       영상 높이 = 폭 × 9/16  →  중심에서 위아래로 각각 28.125cqw
-     즉 영상 상단 = 50cqh - 28.125cqw, 하단 = 50cqh + 28.125cqw (스테이지 기준).
-     화면이 길수록 영상이 아래로 내려가므로, 스테이지 상단 기준 고정 px로
-     배지를 두면 긴 화면(실기기)에서 유튜브 제목 쪽에 붙어버린다. */
+  /* 오버레이를 "영상 가장자리" 기준으로 앉히기 위한 쿼리 컨테이너.
+     아래 --video-* 가 cqw/cqh 로 계산되므로 이게 있어야 한다. */
   container-type: size;
 
-  /* 오버레이 UI는 .shortsContainer(top:40px / bottom:52px) 안에 들어 있다.
-     즉 "카드"는 스테이지보다 위로 40px, 아래로 52px 작다. cqh/cqw 는 스테이지
-     기준이므로, 카드 안에서 영상 가장자리를 가리키려면 이 값을 빼야 한다.
-     2026-12-10: 이 보정을 빠뜨려 실기기에서 배지가 56px 위로, 자막이 46px
-     아래로 밀렸다(사용자 스크린샷 실측).
+  /* 플레이어 = "영상 상자". 2026-12-10 이전에는 iframe 이 스테이지를 통째로
+     채웠고, 16:9 영상 위아래의 레터박스까지 플레이어의 일부였다. 그래서 그
+     띠에 올린 자막·배지·버튼이 전부 "플레이어 앞의 오버레이"였다
+     (YouTube Required Minimum Functionality, "Overlays and frames").
+     iframe 을 영상 크기로 줄이면 띠가 플레이어 밖 = 우리 공간이 된다.
 
-       영상 상단, 카드 하단 기준 = 50cqh + 28.125cqw - var(--yt-bottom)
-       영상 하단, 카드 상단 기준 = 50cqh + 28.125cqw - var(--yt-top)
-       영상 하단, 카드 하단 기준 = 50cqh - 28.125cqw - var(--yt-bottom)
-       카드 높이                 = 100cqh - var(--yt-top) - var(--yt-bottom) */
-  --yt-top: 40px;
-  --yt-bottom: 52px;
+       --video-h   : 16:9 높이. 유튜브 최소 크기(200x200)를 바닥으로 깔고,
+                     가로 화면에서 스테이지를 넘지 않게 천장을 둔다.
+       --video-top : 스테이지 상단 → 영상 상단
+       --video-bottom : 스테이지 상단 → 영상 하단
+
+     카드(.shortsContainer)가 다시 스테이지와 같아져서, 예전의
+     --yt-top / --yt-bottom 보정은 필요 없다. */
+  /* 아래 띠에 필요한 높이 174px = 틈 6 + 자막 최대 100 + 틈 14 + Speak 41 + 여백 12
+     (실측, 2026-12-10). 위 띠 최소 58px = 버튼 한 줄(44) + 여백.
+     둘을 먼저 확보하고 남는 높이를 영상에 준다. 단 유튜브 최소 크기(200px) 아래로는
+     줄이지 않는다. 스테이지가 짧으면 아래 @container 블록이 더 촘촘한 값으로 바꾼다. */
+  --video-h: max(200px, min(56.25cqw, calc(100cqh - 232px)));
+  /* 높이가 줄면 폭도 16:9 로 줄어든다(좌우 검은 띠). 화면보다 넓어지지는 않는다. */
+  --video-w: min(100cqw, calc(var(--video-h) * 16 / 9));
+  --video-left: calc((100cqw - var(--video-w)) / 2);
+  /* 기본은 세로 가운데. 아래 띠 164px 를 못 남기면 위로 붙이되 위 띠 58px 은 남긴다. */
+  --video-top: clamp(58px, calc((100cqh - var(--video-h)) / 2), calc(100cqh - var(--video-h) - 174px));
+  --video-bottom: calc(var(--video-top) + var(--video-h));
 }
 
 .playerLayer {
+  /* 스테이지 전체가 아니라 영상 상자에만 앉는다. 위아래 띠는 우리 공간이다. */
   position: absolute;
-  inset: 0;
-  z-index: 0; /* pointer-events 기본 auto — 네이티브 컨트롤 직접 클릭 */
+  left: var(--video-left);
+  width: var(--video-w);
+  top: var(--video-top);
+  height: var(--video-h);
+  z-index: 0;
 }
 
 /* 2-플레이어 풀: 두 host가 같은 자리에 겹친다. front는 opacity 1/z 2,
@@ -294,17 +306,44 @@
 
 .shortsContainer {
   position: absolute;
-  /* 상단 40px(유튜브 제목·채널 줄)과 하단 52px(컨트롤바·로고)는 컨테이너
-     영역에서 제외 → 그 스트립에서는 뒤 iframe이 직접 클릭을 받는다
-     (III.I.4 컨트롤 접근 보장). 나머지(중앙부)는 이 컨테이너가 스와이프를
+  /* 스테이지 전체를 덮는다. 단, 영상 상자의 위·아래 띠에는 clip-path 로
+     "구멍"을 뚫어 그 자리 터치가 뒤의 iframe 으로 바로 가게 한다(아래 참고).
+     이 컨테이너가 스와이프를
      "직접" 받아 스크롤한다 — iframe이 컨테이너의 형제(고정 레이어)라
      iframe 위 제스처는 스크롤 체이닝이 되지 않기 때문(이전 구조에선
      iframe이 컨테이너의 자손이라 체이닝이 됐다). */
-  top: var(--yt-top);
-  bottom: var(--yt-bottom);
+  top: 0;
+  bottom: 0;
   left: 0;
   right: 0;
   z-index: 1;
+  /* 유튜브 링크 자리 비우기 — Developer Policies III.I.4 ("플레이어에 나타나는
+     링크를 제거·가리기·비활성화하지 말 것"), III.I.6 ("플레이어 기능을 막지 말 것").
+     controls:0 이어도 유튜브는 영상 안에 링크를 그린다(2026-12-10 실측, 390x219):
+       위 0~52px  : 채널 아바타·제목(링크)
+       아래 ~43px : 공유 버튼(왼쪽), YouTube 로고(오른쪽, 링크)
+     투명한 스크롤 컨테이너가 그 위를 덮으면 링크가 눌리지 않는다 = 비활성화.
+     clip-path 는 그림뿐 아니라 터치 판정도 잘라내므로, 그 두 띠에서는 터치가
+     iframe 으로 간다. evenodd 로 바깥 사각형 안에 구멍 두 개를 낸다.
+     (그 띠에서 시작한 스와이프는 피드를 굴리지 않는다 — 영상 가운데와
+      위아래 검은 띠에서는 굴러간다.) */
+  --yt-hole-top: 56px;
+  --yt-hole-bottom: 48px;
+  --hl: var(--video-left);
+  --hr: calc(var(--video-left) + var(--video-w));
+  clip-path: polygon(evenodd,
+    0 0, 100% 0, 100% 100%, 0 100%, 0 0,
+    var(--hl) var(--video-top),
+    var(--hr) var(--video-top),
+    var(--hr) calc(var(--video-top) + var(--yt-hole-top)),
+    var(--hl) calc(var(--video-top) + var(--yt-hole-top)),
+    var(--hl) var(--video-top),
+    var(--hl) calc(var(--video-bottom) - var(--yt-hole-bottom)),
+    var(--hr) calc(var(--video-bottom) - var(--yt-hole-bottom)),
+    var(--hr) var(--video-bottom),
+    var(--hl) var(--video-bottom),
+    var(--hl) calc(var(--video-bottom) - var(--yt-hole-bottom)),
+    0 0);
   overflow-y: scroll;
   scroll-snap-type: y mandatory;
   -webkit-overflow-scrolling: touch;
@@ -379,8 +418,11 @@
   justify-content: space-between;
   padding: 16px;
   box-sizing: border-box;
-  /* 흰 자막 가독성용 — 하단만 살짝 어두운 그라데이션 (쇼츠 표준 스타일) */
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0) 60%, rgba(0, 0, 0, 0.45) 100%);
+  /* 투명. 예전엔 자막 가독성용으로 스테이지 아래 40% 에 검은 그라데이션을
+     깔았는데, 그 범위가 영상 아랫부분에 걸쳐 영상을 어둡게 덮었다 — RMF
+     "Overlays and frames" 가 금하는 "플레이어 앞의 시각 요소"다. 자막은 이제
+     영상 밖 검은 띠에 있고 글자마다 배경이 있어 그라데이션이 필요 없다. */
+  background: transparent;
   z-index: 2;
   transition: background 0.3s, backdrop-filter 0.3s;
   /* YouTube 정책 준수: 오버레이가 네이티브 컨트롤/로고를 가로채지 않도록
@@ -398,20 +440,13 @@
 }
 
 .topSection {
-  /* 영상 상단 바로 위(검은 배경)에 앉힌다 — 스테이지 상단 기준이 아니라
-     "영상 기준"이라 화면 길이가 달라도 항상 영상 바로 위, 유튜브 제목과는
-     멀리 떨어진다. 카드 하단 기준 거리 =
-       카드높이(100cqh-92px) - (영상상단 - 6px 여유)
-     min()은 화면이 짧을 때 배지가 카드 위로 튀어나가지 않게 하는 안전장치.
-
-     2026-12-10: -40px 은 영상 "상단 안쪽 40px" 이라 주석의 의도와 반대였다.
-     실제로 영상 윗부분(스코어보드 등)을 덮고 있었고, 유튜브가 일시정지 때
-     띄우는 제목 오버레이와도 같은 자리였다. +4px 으로 바꿔 검은 띠로 올린다. */
+  /* 1회차·자막 ON 줄 — 영상 상단 바로 위(플레이어 밖 검은 띠)에 앉힌다.
+     bottom 이 "스테이지 바닥 → 영상 상단 + 6px". min() 은 띠가 아주 얕을 때
+     줄이 스테이지 위로 튀어나가지 않게 하는 안전장치. */
   position: absolute;
   left: 16px;
   right: 16px;
-  bottom: min(calc(50cqh + 28.125cqw - var(--yt-bottom) + 4px),
-               calc(100cqh - var(--yt-top) - var(--yt-bottom) - 36px));
+  bottom: min(calc(100cqh - var(--video-top) + 6px), calc(100cqh - 52px));
   z-index: 1;
   display: flex;
   justify-content: space-between;
@@ -429,7 +464,7 @@
   position: absolute;
   left: 16px;
   right: 16px;
-  bottom: calc(50cqh - 28.125cqw - var(--yt-bottom) + 50px);
+  bottom: min(calc(100cqh - var(--video-top) + 48px), calc(100cqh - 92px));
   z-index: 1;
   display: flex;
   justify-content: center;
@@ -438,34 +473,48 @@
 /* 자막 — 영상 "안쪽" 맨 아래(하단 가장자리에서 2px 위)에 놓는다.
    검은 배경으로 넘어가지 않도록 상단이 아니라 하단을 기준으로 앉힌다.
    max()는 화면이 매우 짧을 때 카드 밖으로 밀려나지 않게 하는 안전장치. */
-.captionGroup {
+.belowVideo {
+  /* 영상 아래 띠 = 우리 공간. 자막과 Speak 를 흐름(flex column)으로 쌓아
+     Speak 가 자막 높이를 "알아서" 피하게 한다. 예전에는 둘 다 absolute 라
+     자막 최대 높이를 px 로 박아 뒀고, 화면이 작아지면 그 값이 틀려 겹쳤다. */
   position: absolute;
-  /* 좌우 8px — 예전 16px 과 .captionCard 의 가로 12px 이 겹쳐 글자가 쓸 폭을
-     한쪽에서만 28px 깎아먹었다. 폭이 좁아지면 줄이 늘고, 줄이 늘면 영상을 덮는다. */
-  left: 8px;
-  right: 8px;
-  /* 자막의 "위"를 영상 하단 가장자리에 붙인다 — 몇 줄이 되든 영상을 덮지 않는다.
-
-     예전에는 bottom 으로 "영상 하단보다 50px 아래"에 자막 바닥을 두었다.
-     자막은 바닥에서 위로 자라므로 자막 높이가 50px 을 넘는 만큼 영상을 덮었고,
-     인터뷰 자막은 영어 2줄 + 한글 2줄이라 360px 폰에서 자막 높이가 116px,
-     즉 영상(202px)의 33% 가 가려졌다. 경기 자막도 중앙값 24px 이 가려졌다.
-
-     레터박스(영상 위아래 검은 띠)가 그만큼 깊지 않은 화면에서는 자막이
-     .bottomSection(좌하단 Speak 버튼)까지 내려가 겹치므로 min() 으로 막는다.
-     164px = 틈 4px + 자막 97px + Speak 56px(버튼 38 + padding-bottom 18) + 여유 7px.
-     (97px 은 아래 트림을 거친 뒤 전체 155 클립을 320~430px 폭에서 실측한 최대값.)
-
-     영상 아래 레터박스가 160px 보다 얕으면 자막이 영상으로 올라오지만, 그래도
-     지금보다 덜 가린다 — 지금 가림은 "자막높이 − 24px"(트림 전 기준)이고
-     그때의 가림은 "자막높이 − 레터박스"이므로, 레터박스가 24px 만 넘으면 이긴다. */
-  top: min(calc(50cqh + 28.125cqw - var(--yt-top) + 4px),
-            calc(100cqh - var(--yt-top) - var(--yt-bottom) - 100px));
+  left: 0;
+  right: 0;
+  top: min(calc(var(--video-bottom) + 6px), calc(100cqh - 168px));
+  bottom: 0;
   z-index: 1;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  gap: 14px;
+  padding: 0 8px 12px;
+  overflow: hidden;
 }
+.captionGroup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 0 0 auto;
+}
+.belowFoot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 8px;
+  flex: 0 0 auto;
+}
+.ytLink {
+  /* 출처 표시 + 유튜브로 나가는 링크. 유튜브 로고는 재생 중 숨으므로
+     출처가 늘 보이도록 둔다 — Developer Policies III.F.2.a. */
+  pointer-events: auto;
+  color: #c8c8c8;
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  padding: 4px 2px;
+}
+.ytLink:active { color: #fff; }
 
 .badge {
   background: var(--tal-blue-light);
@@ -539,7 +588,10 @@
      오버레이 전면을 덮되 JSX에서 가장 먼저 그려지므로, 뒤에 오는 배지·칩·
      Speak 버튼이 위에 얹혀 클릭을 먼저 가져간다. */
   position: absolute;
-  inset: 0;
+  left: var(--video-left);
+  width: var(--video-w);
+  top: var(--video-top);
+  height: var(--video-h);
   /* 조작 UI(배지·칩·자막·Speak)는 z-index:1로 이 위에 얹는다 — DOM 순서에
      기대면 조건부 렌더링으로 순서가 바뀔 때 탭 레이어가 버튼을 덮는다. */
   z-index: 0;
@@ -573,18 +625,7 @@
 }
 
 .bottomSection {
-  /* 위치 지정 요소(centerSection 등 absolute)는 흐름 요소보다 위에 그려지므로,
-     흐름 상태로 두면 전면 탭 레이어가 Speak 버튼을 덮어 클릭을 가로챈다.
-     positioned로 만들어 DOM 순서(centerSection 뒤)대로 위에 오게 한다. */
-  /* 영상 "안" 좌하단으로 옮긴다 — 영상 아래 검은 띠는 자막이 다 쓴다.
-     띠(360px폰에서 161px)에 자막(최대 91px)과 Speak(38px)를 같이 넣으면
-     반드시 겹친다(실제로 겹쳐 있었다). 버튼 하나가 영상 모서리를 덮는 쪽이
-     자막 블록이 선수 얼굴을 덮는 것보다 낫다. */
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: calc(50cqh - 28.125cqw - var(--yt-bottom) + 4px);
-  z-index: 1;
+  /* .belowVideo 안의 흐름 요소 — 자막 바로 아래에 따라온다. */
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -598,37 +639,9 @@
 
    경기에서는 띠가 좁아 Speak 와 저장·공유를 영상 위로 올릴 수밖에 없었다.
    여기서는 띠가 넉넉하므로 전부 띠 안에 넣는다 — 영상을 하나도 덮지 않는다. */
-.stageRoomy .bottomSection {
-  /* 자막 바로 아래에 붙인다 — 카드 바닥 기준이 아니라 "영상 하단" 기준이다.
-     카드 바닥에 붙여 두면 일시정지 때 유튜브 추천 영상 줄과 맞닿고, 그렇다고
-     고정 px 로 올리면 좁은 화면(320x600)에서 자막을 파고든다(실측 6px).
-
-     106px = 자막과의 틈 4px + 자막 최대 높이 94px + 틈 8px.
-     94px 은 155클립을 320~430px 폭에서 잰 최대값이라, 어떤 자막이 와도
-     겹치지 않으면서 자막과의 거리가 화면 크기와 무관하게 일정하다.
-     min() 은 카드 밖으로 나가지 않게 하는 안전장치. */
-  bottom: auto;
-  top: min(calc(50cqh + 28.125cqw - var(--yt-top) + 106px),
-           calc(100cqh - var(--yt-top) - var(--yt-bottom) - 56px));
-}
-
-.stageRoomy .captionGroup {
-  /* 카드 바닥의 Speak 줄(38px + 18px 여백) 자리를 비워 둔다. */
-  top: min(calc(50cqh + 28.125cqw - var(--yt-top) + 4px),
-           calc(100cqh - var(--yt-top) - var(--yt-bottom) - 156px));
-}
-
-.stageRoomy .actionRail {
-  /* 영상 위 띠. 상단 메타 바(28px) 바로 위에 두면 아래쪽에만 몰려 보이고
-     위로는 유튜브 제목까지 60px 이 빈다 — 28px 더 올려 띠 가운데로 옮긴다.
-     (유튜브 제목 아래 가장자리와 25px 떨어진다.) */
-  top: auto;
-  transform: none;
-  bottom: calc(50cqh + 28.125cqw - var(--yt-bottom) + 64px);
-  flex-direction: row;
-  align-items: flex-end;
-}
-
+/* .stageRoomy — 경기/분류 피드를 따로 앉히던 보정. iframe 을 영상 상자로
+   줄이고 나니 두 피드 모두 띠가 180px 넘게 남아 같은 규칙으로 충분해졌다
+   (2026-12-10 제거). */
 .captionCard {
   /* 위치는 .captionGroup(영상 하단 기준)이 잡는다 */
   background: transparent;
@@ -980,8 +993,7 @@
 }
 
 /* 스픽 훈련 오버레이 — 스테이지(stageWrap) 전체를 덮는다.
-   스크롤 컨테이너 안에 두면 위 40px(유튜브 제목 줄)·아래 92px(컨트롤바)가
-   인셋으로 빠져 검은 배경이 드러나므로, 컨테이너 바깥 최상위에 둔다.
+   스테이지 전체를 덮어야 하므로 스크롤 컨테이너 바깥 최상위에 둔다.
    z-index는 컨테이너(1)보다 위. 이 동안 영상은 정지 상태다. */
 .speakStageOverlay {
   position: absolute;
@@ -1935,11 +1947,10 @@
 .actionRail {
   position: absolute;
   right: 12px;
-  top: calc(50cqh - var(--yt-top));
-  transform: translateY(-50%);
+  top: 12px;
   display: flex;
-  flex-direction: column; /* 영상 오른쪽 세로 레일 */
-  align-items: flex-end;
+  flex-direction: row; /* 위 띠 오른쪽 가로 레일 */
+  align-items: center;
   gap: 18px;
   z-index: 3;
   pointer-events: none; /* 레일 여백은 통과, 버튼만 auto */
@@ -1972,8 +1983,9 @@
   pointer-events: none;
   position: absolute;
   right: 0;
-  /* 레일이 영상 위 띠로 올라갔다 — 토스트를 위로 띄우면 스테이지 밖으로
-     잘리므로 아래(영상 쪽)로 띄운다. */
+  /* 레일은 위 띠 맨 위(top:12px)에 있다 — 위로 띄우면 스테이지 밖으로
+     잘리므로 아래로 띄운다. 기본 배치에선 위 띠가 147px 이상이라 영상에 닿지
+     않는다. 짧은 스테이지에선 레일이 영상 바로 위라 왼쪽으로 띄운다(@container). */
   top: 100%;
   margin-top: 8px;
   white-space: nowrap;
@@ -3520,4 +3532,51 @@
 
 @media (prefers-reduced-motion: reduce) {
   .homeGroupCard, .homeStartBtn { transition: none; }
+}
+
+/* ── 짧은 스테이지 ─────────────────────────────────────────────────────────
+   위 띠가 150px 이 안 되면(사파리 주소창이 있는 아이폰의 경기 피드 등)
+   저장·공유 / 소리 켜기 / 1회차 줄을 세 층으로 쌓을 수 없다.
+     · 저장·공유를 1회차 줄 오른쪽 끝으로 내려 한 줄로 만든다.
+     · 소리 켜기는 아래 띠 오른쪽(Speak 옆)으로 보낸다. 그동안은 그 자리의
+       "YouTube에서 보기"를 숨긴다 — 유튜브 로고·링크는 플레이어 안에 그대로 있다.
+   기본 배치는 위 띠가 147px 이상이어야 세 층이 겹치지 않는다
+   (저장·공유 12~56 / 소리 켜기 영상-85~-48 / 1회차 줄 영상-36~-6).
+   아래 띠 174px 를 먼저 떼고도 그만큼 남으려면 스테이지 ≥ 영상 + 321px
+   → 폭 430 에서 563px. 그래서 565px 이하면 이 모드. 가로로 넓은 창(데스크톱)은
+   영상이 커져 띠가 얕아지므로 비율로도 거른다. */
+@container (max-height: 565px) or (min-aspect-ratio: 3/4) {
+  .topSection { right: 112px; bottom: calc(100cqh - var(--video-top) + 4px); }
+  .chipAnchor {
+    top: auto;
+    bottom: 12px;
+    left: auto;
+    right: 16px;
+    justify-content: flex-end;
+  }
+  .overlay:has(.chipAnchor) .ytLink { visibility: hidden; }
+  .belowFoot { margin-top: auto; }
+
+  /* 간격을 줄여 아래 띠 필요 높이를 174 → 160px, 위 띠 최소를 58 → 50px 로.
+     (틈 4 + 자막 100 + 틈 8 + Speak 41 + 여백 6 = 159)
+     좌표 변수는 .stageWrap 에서 한 번 계산돼 자식에게 "값"으로 내려가므로,
+     컨테이너 쿼리 안에서는 쓰는 쪽(.playerLayer / .shortsContainer)에서 다시 선언한다.
+     스테이지가 410px(= 50 + 200 + 160) 보다 짧으면 이것으로도 모자라고, 아래 띠
+     내용이 영상 아래 가장자리로 올라간다 — iPhone SE 급 화면을 사파리로 볼 때. */
+  .playerLayer,
+  .shortsContainer {
+    --video-h: max(200px, min(56.25cqw, calc(100cqh - 210px)));
+    --video-w: min(100cqw, calc(var(--video-h) * 16 / 9));
+    --video-left: calc((100cqw - var(--video-w)) / 2);
+    --video-top: clamp(50px, calc((100cqh - var(--video-h)) / 2), calc(100cqh - var(--video-h) - 160px));
+    --video-bottom: calc(var(--video-top) + var(--video-h));
+  }
+  .belowVideo {
+    top: min(calc(var(--video-bottom) + 4px), calc(100cqh - 156px));
+    gap: 8px;
+    padding-bottom: 6px;
+  }
+  .actionRail { top: calc(var(--video-top) - 47px); right: 8px; gap: 6px; }
+  /* 아래로 띄우면 영상 위에 앉는다 — 왼쪽(자막 ON 자리)으로 잠깐 띄운다. */
+  .railToast { top: 50%; right: 100%; margin: 0 6px 0 0; transform: translateY(-50%); }
 }

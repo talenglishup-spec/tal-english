@@ -106,3 +106,32 @@ a {
   color: inherit;
   text-decoration: none;
 }
+
+/* ── 폰 가로 차단 (RotateGuard) ─────────────────────────────────────────────
+   판정은 JS(lib/phoneLandscape)가 기기 방향으로 하고 <html data-phone-landscape>
+   를 세운다. CSS 의 @media (orientation) 은 뷰포트 기준이라 키보드가 올라올 때
+   오판한다 — 그래서 여기서 직접 판정하지 않는다.
+
+   main 은 visibility:hidden — display:none 이면 쇼츠 피드의 스크롤 위치가
+   초기화돼 세로로 돌렸을 때 첫 클립으로 튄다. 숨겨진 플레이어 위에 덮는
+   것이라 "보이는 플레이어 앞의 오버레이"가 아니다. 재생은 따로 멈춘다. */
+.rotateGuard { display: none; }
+html[data-phone-landscape] body > main,
+html[data-phone-landscape] main { visibility: hidden; }
+html[data-phone-landscape] .rotateGuard {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: #0A228F;
+  color: #fff;
+  text-align: center;
+}
+.rotateGuardIcon { font-size: 40px; line-height: 1; transform: rotate(-90deg); }
+.rotateGuardTitle { font-size: 18px; font-weight: 800; margin: 0; }
+.rotateGuardBody { font-size: 13px; color: rgba(255, 255, 255, 0.78); margin: 0; line-height: 1.6; }

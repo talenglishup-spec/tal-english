@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from '@/context/AuthContext';
 import PWARegistration from '@/components/PWARegistration';
+import RotateGuard from '@/components/RotateGuard';
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -71,6 +72,8 @@ export default function RootLayout({
           </main>
         </AuthProvider>
         <PWARegistration />
+        {/* 폰 가로 차단 — <main> 바깥에 둬야 main 을 숨겨도 이건 보인다. */}
+        <RotateGuard />
       </body>
     </html>
   );
