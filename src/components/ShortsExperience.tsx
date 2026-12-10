@@ -2557,7 +2557,6 @@ export default function ShortsPage() {
                                   strokeLinejoin="round" strokeLinecap="round">
                                   <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z" />
                                 </svg>
-                                <span className={styles.railLabel}>{savedClips.has(clip.clip_id) ? '저장됨' : '저장'}</span>
                               </button>
                               <button
                                 type="button"
@@ -2570,7 +2569,6 @@ export default function ShortsPage() {
                                   <path d="M22 2 11 13" />
                                   <path d="M22 2 15 22 11 13 2 9z" />
                                 </svg>
-                                <span className={styles.railLabel}>공유</span>
                               </button>
                               {railToast && <span className={styles.railToast}>{railToast}</span>}
                             </div>

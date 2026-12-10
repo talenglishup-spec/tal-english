@@ -1947,26 +1947,26 @@
 .railBtn {
   pointer-events: auto;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 3px;
+  justify-content: center;
   border: none;
   background: none;
   cursor: pointer;
-  padding: 4px;
+  /* 글자를 뺐으므로(2026-12-10) 패딩으로 손가락 크기를 지킨다 — 26 + 9*2 = 44px. */
+  padding: 9px;
 }
 .railBtn:active { transform: scale(0.9); }
 .railIcon {
   display: block;
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.55));
 }
-.railLabel {
-  font-size: 10px;
-  font-weight: 800;
-  color: #ffffff;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
-}
-.railBtnActive .railLabel { color: #fbbf24; }
+/* 글자(저장/공유)는 뺐다 — 경기 피드에서는 레일이 영상 위에 얹히는데
+   배경 글자(스코어보드·채널 로고)와 겹쳐 읽히지 않았다. 아이콘만 남긴다.
+   이름은 aria-label 로 남아 있어 스크린리더에는 그대로 읽힌다.
+
+   저장됨 상태는 글자 색 대신 아이콘 자체로 알린다 — CSS의 fill/stroke 는
+   JSX 의 presentation attribute 보다 우선하므로 여기서 덮어쓸 수 있다. */
+.railBtnActive .railIcon { fill: #fbbf24; stroke: #fbbf24; }
 /* 공유 링크 복사 안내 (클립보드 폴백 시) */
 .railToast {
   pointer-events: none;
