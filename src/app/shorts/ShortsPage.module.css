@@ -591,6 +591,33 @@
   gap: 12px;
 }
 
+/* ── 분류 피드(인터뷰·라커룸) 전용 배치 ─────────────────────────────
+   경기 피드 위에는 레벨 칩·진도 점·오늘의 스픽·불꽃 게이지가 쌓여 있는데
+   인터뷰·라커룸에는 없다. 헤더 한 줄뿐이라 스테이지가 100px 가까이 길고,
+   영상 위아래 검은 띠가 그만큼 깊다(390px폰에서 161px -> 212px).
+
+   경기에서는 띠가 좁아 Speak 와 저장·공유를 영상 위로 올릴 수밖에 없었다.
+   여기서는 띠가 넉넉하므로 전부 띠 안에 넣는다 — 영상을 하나도 덮지 않는다. */
+.stageRoomy .bottomSection {
+  /* 자막 아래, 카드 바닥 — 유튜브 컨트롤바(var(--yt-bottom))는 카드 밖이다. */
+  bottom: 18px;
+}
+
+.stageRoomy .captionGroup {
+  /* 카드 바닥의 Speak 줄(38px + 18px 여백) 자리를 비워 둔다. */
+  top: min(calc(50cqh + 28.125cqw - var(--yt-top) + 4px),
+           calc(100cqh - var(--yt-top) - var(--yt-bottom) - 156px));
+}
+
+.stageRoomy .actionRail {
+  /* 영상 위 띠, 상단 메타 바(28px) 위로 4px 띄워 올린다. */
+  top: auto;
+  transform: none;
+  bottom: calc(50cqh + 28.125cqw - var(--yt-bottom) + 36px);
+  flex-direction: row;
+  align-items: flex-end;
+}
+
 .captionCard {
   /* 위치는 .captionGroup(영상 하단 기준)이 잡는다 */
   background: transparent;

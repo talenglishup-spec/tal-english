@@ -2376,7 +2376,10 @@ export default function ShortsPage() {
             {/* 쇼츠 스테이지: 뒤(z0)=단일 영구 플레이어, 앞(z1)=투명 스냅 피드.
                 컨테이너는 pointer-events:none — 터치는 iframe이 받고(네이티브
                 컨트롤 클릭 가능), 스와이프는 스크롤 체이닝으로 피드를 굴린다. */}
-            <div className={styles.stageWrap}>
+            {/* 분류 피드(인터뷰·라커룸)는 위에 레벨·진도·게이지가 없어 스테이지가
+                길다 — 영상 위아래 띠가 깊어져 Speak·저장·공유를 영상 밖에 둘 수 있다.
+                경기 피드는 띠가 좁아 그럴 수 없다(.stageRoomy 주석 참고). */}
+            <div className={`${styles.stageWrap} ${groupFeed ? styles.stageRoomy : ''}`}>
               <div className={styles.playerLayer}>
                 {/* 2-플레이어 풀: A/B가 겹쳐 있고 front만 보인다(applyFrontVisual이
                     opacity·z·pointer-events를 직접 토글). back은 가려진 채 다음
