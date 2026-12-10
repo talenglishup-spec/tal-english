@@ -224,6 +224,19 @@
      화면이 길수록 영상이 아래로 내려가므로, 스테이지 상단 기준 고정 px로
      배지를 두면 긴 화면(실기기)에서 유튜브 제목 쪽에 붙어버린다. */
   container-type: size;
+
+  /* 오버레이 UI는 .shortsContainer(top:40px / bottom:52px) 안에 들어 있다.
+     즉 "카드"는 스테이지보다 위로 40px, 아래로 52px 작다. cqh/cqw 는 스테이지
+     기준이므로, 카드 안에서 영상 가장자리를 가리키려면 이 값을 빼야 한다.
+     2026-12-10: 이 보정을 빠뜨려 실기기에서 배지가 56px 위로, 자막이 46px
+     아래로 밀렸다(사용자 스크린샷 실측).
+
+       영상 상단, 카드 하단 기준 = 50cqh + 28.125cqw - var(--yt-bottom)
+       영상 하단, 카드 상단 기준 = 50cqh + 28.125cqw - var(--yt-top)
+       영상 하단, 카드 하단 기준 = 50cqh - 28.125cqw - var(--yt-bottom)
+       카드 높이                 = 100cqh - var(--yt-top) - var(--yt-bottom) */
+  --yt-top: 40px;
+  --yt-bottom: 52px;
 }
 
 .playerLayer {
@@ -287,8 +300,8 @@
      "직접" 받아 스크롤한다 — iframe이 컨테이너의 형제(고정 레이어)라
      iframe 위 제스처는 스크롤 체이닝이 되지 않기 때문(이전 구조에선
      iframe이 컨테이너의 자손이라 체이닝이 됐다). */
-  top: 40px;
-  bottom: 52px;
+  top: var(--yt-top);
+  bottom: var(--yt-bottom);
   left: 0;
   right: 0;
   z-index: 1;
@@ -397,7 +410,8 @@
   position: absolute;
   left: 16px;
   right: 16px;
-  bottom: min(calc(50cqh + 28.125cqw + 4px), calc(100cqh - 36px));
+  bottom: min(calc(50cqh + 28.125cqw - var(--yt-bottom) + 4px),
+               calc(100cqh - var(--yt-top) - var(--yt-bottom) - 36px));
   z-index: 1;
   display: flex;
   justify-content: space-between;
@@ -415,7 +429,7 @@
   position: absolute;
   left: 16px;
   right: 16px;
-  bottom: max(calc(50cqh - 28.125cqw + 4px), 168px);
+  bottom: calc(50cqh - 28.125cqw - var(--yt-bottom) + 50px);
   z-index: 1;
   display: flex;
   justify-content: center;
@@ -445,7 +459,8 @@
      영상 아래 레터박스가 160px 보다 얕으면 자막이 영상으로 올라오지만, 그래도
      지금보다 덜 가린다 — 지금 가림은 "자막높이 − 24px"(트림 전 기준)이고
      그때의 가림은 "자막높이 − 레터박스"이므로, 레터박스가 24px 만 넘으면 이긴다. */
-  top: min(calc(50cqh + 28.125cqw + 4px), calc(100cqh - 164px));
+  top: min(calc(50cqh + 28.125cqw - var(--yt-top) + 4px),
+            calc(100cqh - var(--yt-top) - var(--yt-bottom) - 100px));
   z-index: 1;
   display: flex;
   flex-direction: column;
@@ -561,17 +576,19 @@
   /* 위치 지정 요소(centerSection 등 absolute)는 흐름 요소보다 위에 그려지므로,
      흐름 상태로 두면 전면 탭 레이어가 Speak 버튼을 덮어 클릭을 가로챈다.
      positioned로 만들어 DOM 순서(centerSection 뒤)대로 위에 오게 한다. */
-  position: relative;
+  /* 영상 "안" 좌하단으로 옮긴다 — 영상 아래 검은 띠는 자막이 다 쓴다.
+     띠(360px폰에서 161px)에 자막(최대 91px)과 Speak(38px)를 같이 넣으면
+     반드시 겹친다(실제로 겹쳐 있었다). 버튼 하나가 영상 모서리를 덮는 쪽이
+     자막 블록이 선수 얼굴을 덮는 것보다 낫다. */
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: calc(50cqh - 28.125cqw - var(--yt-bottom) + 4px);
   z-index: 1;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 12px;
-  /* 배지·자막이 모두 절대배치가 되면서 이 블록이 오버레이의 유일한 흐름
-     요소가 됐다 — auto 마진으로 하단(컨트롤바 바로 위)에 밀어붙인다. */
-  margin-top: auto;
-  margin-bottom: 0;
-  /* Speak를 컨트롤바에서 34px 띄운다 (오버레이 패딩 16 + 이 값 18) */
-  padding-bottom: 18px;
 }
 
 .captionCard {
@@ -805,31 +822,8 @@
 }
 
 /* 상황 필터 칩 — 쇼츠 상단. 가로 스크롤로 넘기되 줄바꿈은 하지 않는다 */
-.catFilterBar {
-  display: flex;
-  gap: 6px;
-  padding: 8px 12px 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.catFilterBar::-webkit-scrollbar { display: none; }
-.catChip {
-  flex: 0 0 auto;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, .22);
-  background: rgba(255, 255, 255, .10);
-  color: #fff;
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.catChipOn {
-  background: #ffffff;
-  color: #101728;
-  border-color: #ffffff;
-}
+/* .catFilterBar / .catChip / .catChipOn — 상황 필터 바와 함께 제거(2026-12-10).
+   되살리려면 흰 패널에서 보이도록 색을 먼저 고칠 것. */
 
 .speakStrip {
   /* 상단 간격 축소 — 영상 영역을 위로 끌어올림 */
@@ -1903,9 +1897,10 @@
 .actionRail {
   position: absolute;
   right: 12px;
-  bottom: min(calc(50cqh + 28.125cqw + 36px), calc(100cqh - 53px));
+  top: calc(50cqh - var(--yt-top));
+  transform: translateY(-50%);
   display: flex;
-  flex-direction: row;   /* 저장·공유를 가로로 나란히 */
+  flex-direction: column; /* 영상 오른쪽 세로 레일 */
   align-items: flex-end;
   gap: 18px;
   z-index: 3;

@@ -2321,29 +2321,10 @@ export default function ShortsPage() {
             </div>
             )}
 
-            {/* 상황 필터 — 이번 스텝에 둘 이상의 카테고리가 있을 때만 낸다.
-                누르면 그 상황의 장면만 본다(진도·완료 판정은 그대로). */}
-            {activeTab === 'shorts' && !savedFeedSnapshot && !groupFeed && categoryChips.length > 1 && (
-              <div className={styles.catFilterBar}>
-                <button
-                  type="button"
-                  className={`${styles.catChip} ${!categoryFilter ? styles.catChipOn : ''}`}
-                  onClick={() => setCategoryFilter('')}
-                >
-                  전체 {levelClips.length}
-                </button>
-                {categoryChips.map(([name, n]) => (
-                  <button
-                    key={name}
-                    type="button"
-                    className={`${styles.catChip} ${categoryFilter === name ? styles.catChipOn : ''}`}
-                    onClick={() => setCategoryFilter(categoryFilter === name ? '' : name)}
-                  >
-                    {name} {n}
-                  </button>
-                ))}
-              </div>
-            )}
+            {/* 상황 필터 바(전체 N · 장면별 칩)는 2026-12-10 에 걷어냈다.
+                흰 패널 위에 흰 글자(.catChip color:#fff / background:rgba(255,255,255,.10))라
+                선택된 칩 하나만 보였고, 세로로 40px 을 먹어 영상 띠를 좁혔다.
+                되살릴 때는 색부터 고쳐야 한다. categoryFilter 는 항상 '' 로 남는다. */}
 
             {/* 통합 쇼츠 상단 스트립: 세션 진행(⑧) · 연속 학습 게이지(⑥) · 핸즈프리(⑦).
                 저장 피드 모드에선 세션·목표 게이지가 저장 목록 기준이라 혼란스러우니 숨긴다. */}
