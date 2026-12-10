@@ -47,8 +47,13 @@ export async function middleware(req: NextRequest) {
     const isApiRoute = pathname.startsWith('/api/');
     const isStatic = pathname.match(/\.(png|jpg|jpeg|gif|svg|ico|css|js)$/);
     const isDemo = pathname.startsWith('/shorts-demo') || pathname.startsWith('/learn-modes-demo') || pathname.startsWith('/youtube-test');
+    // 개인정보처리방침은 로그인 전에 읽는 문서다. 로그인 뒤에 두면 가입 전
+    // 사람에겐 어디에도 안 보이고, 로그인 화면에 링크를 달아도 누르는 순간
+    // 다시 로그인 화면으로 돌아온다. 이 페이지가 YouTube 서비스 약관·Google
+    // 개인정보처리방침 링크를 담고 있어 정책 III.A.1 도 여기에 걸려 있다.
+    const isLegal = pathname.startsWith('/privacy');
 
-    const isPublic = isAuthPage || isApiRoute || isStatic || isDemo;
+    const isPublic = isAuthPage || isApiRoute || isStatic || isDemo || isLegal;
 
     // 루트 '/' 접속 시 랜딩 페이지를 건너뛰고 로그인 여부에 따라 어플 직행
     if (pathname === '/') {

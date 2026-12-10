@@ -464,6 +464,24 @@ export default function LoginPage() {
           </>
         )}
       </div>
+
+      {/* 약관·출처 — 로그인·회원가입 양쪽 모두에 보인다.
+          · "YouTube 영상을 사용합니다": 출처를 밝히는 문구(정책 III.F.2.a).
+          · YouTube 서비스 약관 링크: 정책 III.A.1 이 표시를 요구한다. 예전엔
+            /privacy 안에만 있었는데 그 페이지가 로그인 뒤라 가입 전 사람에겐
+            보이지 않았다 → 미들웨어에서 /privacy 를 공개로 바꾸고 여기에도 건다.
+          · Google 개인정보처리방침·보안 설정 링크는 /privacy 안에 있다. 여기에
+            셋을 다 걸면 좁은 폰에서 줄이 깨져 /privacy 로만 연결한다. */}
+      <div className={styles.legal}>
+        이 앱은 YouTube 영상을 사용합니다.
+        <div className={styles.legalLinks}>
+          <a href="/privacy">개인정보처리방침</a>
+          <span aria-hidden="true">·</span>
+          <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">
+            YouTube 서비스 약관
+          </a>
+        </div>
+      </div>
     </div>
   );
 }

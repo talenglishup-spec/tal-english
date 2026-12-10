@@ -10,7 +10,10 @@ export default function PrivacyPage() {
       <header className="sticky top-0 z-50 bg-[#0A0E1A]/90 backdrop-blur border-b border-[#1B2B4B]">
         <div className="max-w-[640px] mx-auto">
           <div className="flex items-center px-5 h-12">
-            <a href="/ebook" className="font-black text-white text-sm">TAL</a>
+            {/* 이 페이지는 로그인 전에도 열린다. /ebook 은 존재하지 않는
+                경로라 로그인 안 한 사람이 누르면 로그인 화면으로 튕겼다.
+                '/'는 로그인 여부에 따라 /login 또는 /home 으로 보내준다. */}
+            <a href="/" className="font-black text-white text-sm">TAL</a>
             <span className="text-[#B0BEC5] text-xs ml-4">개인정보처리방침</span>
           </div>
         </div>
