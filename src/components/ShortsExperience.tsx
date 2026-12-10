@@ -91,11 +91,6 @@ const REC_SILENCE_MS = 1200;  // 말이 끝나고 이만큼 조용하면 종료
 // ⑥ 연속 학습: 오늘의 스픽 훈련 목표 시청 시간(초)
 const DAILY_GOAL_SEC = 120;
 
-// 프리버퍼(back) 재생 상한(초) — 데이터 절감. 이 시간만큼만 다음 영상을
-// 미리 재생해 버퍼를 채운 뒤 정지한다(예전엔 영상 끝까지 재생해 데이터 폭식).
-// 대부분 스크롤은 이 안에 일어나 hot 스왑(즉시)을 받고, 이후엔 8초+ 버퍼가
-// 남아 거의 즉시. 클립 길이·체감 속도에 맞춰 조정 가능.
-const PREBUFFER_MAX_SEC = 12;
 
 // 레벨 클리어 축하 종이 꽃가루 색
 const CELEBRATE_COLORS = ['#0A228F', '#2563eb', '#fbbf24', '#f59e0b', '#10b981', '#93c5fd'];
@@ -376,11 +371,12 @@ export default function ShortsPage() {
   const activePresetIdRef = useRef<string>('');
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  // ── 제한된 2-플레이어 풀 (프리버퍼) ─────────────────────────
+  // ── 제한된 2-플레이어 풀 ────────────────────────────────────
   // 예전 "클립마다 플레이어(N개)" 지옥과 달리, 정확히 2개만 둔다.
   //   front = 보이며 재생 중. 소리·모니터·스픽 오버레이를 "전부 여기만" 소유.
-  //   back  = 가려진 채(opacity 0) 다음 클립을 미리 버퍼링(muted).
-  // 스크롤로 다른 영상으로 넘어갈 때 back(이미 warm)을 앞으로 스왑 → 즉시 재생.
+  //   back  = 가려진 채(opacity 0) 다음 클립을 불러만 둔다(cue — 재생하지 않음).
+  // 스크롤로 다른 영상으로 넘어갈 때 back(이미 cue)을 앞으로 스왑 → 거기서 버퍼링 시작.
+  // 보이지 않는 플레이어는 재생하지 않는다 — prepareBack·onState 주석 참고.
   // 같은 video_id(클러스터)는 스왑 없이 front에서 seekTo로 즉시.
   const playerARef = useRef<any>(null);
   const playerBRef = useRef<any>(null);
@@ -388,9 +384,9 @@ export default function ShortsPage() {
   const getPlayer = () => (frontIsARef.current ? playerARef.current : playerBRef.current);
   const getBackPlayer = () => (frontIsARef.current ? playerBRef.current : playerARef.current);
   const loadedVideoIdRef = useRef<string>('');  // front에 로드된 video_id
-  const backVideoIdRef = useRef<string>('');    // back에 미리 버퍼링한 video_id
-  const backReadyRef = useRef(false);           // back이 warm(일시정지 대기) 상태인가
-  const backPauseTimerRef = useRef<any>(null);  // 프리버퍼 상한 도달 시 back 정지 타이머
+  const backVideoIdRef = useRef<string>('');    // back에 불러둔(cue) video_id
+  const backReadyRef = useRef(false);           // back에 다음 영상이 올라갔는가(CUED)
+  const backStartRef = useRef<number>(-1);      // back을 cue한 시작 초
   const soundRestoreTriedRef = useRef<Record<string, boolean>>({}); // clipId → unMute 시도 1회 제한
 
   // 폰을 가로로 눕히면 재생을 멈춘다. RotateGuard(layout)가 <main> 을 숨기지만
@@ -428,31 +424,42 @@ export default function ShortsPage() {
   const findClip = (clipId: string) =>
     pickFromPools<any>([feedClipsRef.current, clipsRef.current, catalogRef.current], clipId);
 
-  // 다음 클립을 back에 미리 버퍼링한다. 다음이 같은 영상(seek 즉시)이면 생략.
+  // 다음 클립을 back에 "불러오기만" 한다(cueVideoById — 재생하지 않는다).
+  // 다음이 같은 영상(seek 즉시)이면 생략.
+  //
+  // 2026-12-10 까지는 back 을 음소거·투명(opacity 0) 상태로 최대 12초 "재생"해
+  // 버퍼를 채웠다(스와이프 전환 ~2초 → ~1초). 근거 문서가 RMF 를 "동시 자동재생
+  // 최대 2개"로 옮겨 적었는데, 원문은 "more than one ... simultaneously" 금지
+  // = 1개다. 또 RMF 는 "플레이어가 절반 이상 보이기 전엔 자동재생을 시작하지
+  // 말 것"을 요구하는데 back 은 0% 보이는 채로 재생을 시작했다(Developer
+  // Policies III.I.9 "화면에 표시되지 않는 플레이어로 재생"과도 닿는다).
+  // 음소거·버퍼링 목적의 예외는 어디에도 없다.
+  //
+  // cue 는 재생하지 않으므로 세 조항 모두에서 벗어난다. 대신 버퍼는 채우지
+  // 못한다(실측: CUED 상태 loadedFraction 0) — 스왑 시점에 버퍼링이 시작된다.
+  // 플레이어 생성·영상 메타·썸네일은 미리 끝나 있어 ③(새로 로드)보다는 빠르다.
   const prepareBack = (currentClipId: string) => {
     const back = getBackPlayer();
-    if (!back || !back.loadVideoById) return;
+    if (!back || !back.cueVideoById) return;
     const list = feedClipsRef.current.length > 0 ? feedClipsRef.current : feedClips;
     const idx = list.findIndex((c: any) => c.clip_id === currentClipId);
     const next = idx >= 0 ? list[idx + 1] : null;
     if (!next) { backVideoIdRef.current = ''; backReadyRef.current = false; return; }
     const nextVid = getYoutubeId(next.youtube_url);
     const nextStart = Number(next.start_sec || 0);
-    // 다음이 front와 같은 영상 → seekTo로 즉시라 프리버퍼 불필요
+    // 다음이 front와 같은 영상 → seekTo로 즉시라 미리 불러둘 필요 없음
     if (!nextVid || nextVid === loadedVideoIdRef.current) {
       backVideoIdRef.current = ''; backReadyRef.current = false; return;
     }
     if (backVideoIdRef.current === nextVid) return; // 이미 준비/준비 중
-    // 이전 프리버퍼의 정지 타이머 취소 (새 클립을 로드하므로)
-    if (backPauseTimerRef.current) { clearTimeout(backPauseTimerRef.current); backPauseTimerRef.current = null; }
     backVideoIdRef.current = nextVid;
     backReadyRef.current = false;
-    console.log('[Shorts] 프리버퍼 시작 — 다음=' + next.clip_id + ' video=' + nextVid);
+    console.log('[Shorts] 다음 클립 불러오기(재생 없음) — 다음=' + next.clip_id + ' video=' + nextVid);
     try {
       back.mute();
-      // loadVideoById는 muted 자동재생 → onStateChange(back, PLAYING)에서
-      // backReady를 세우고, PREBUFFER_MAX_SEC 후 정지해 데이터를 아낀다.
-      back.loadVideoById({ videoId: nextVid, startSeconds: nextStart });
+      // 재생하지 않는다 — onState(back, CUED) 에서 backReady 를 세운다.
+      backStartRef.current = nextStart;
+      back.cueVideoById({ videoId: nextVid, startSeconds: nextStart });
     } catch (e) {}
   };
 
@@ -900,9 +907,9 @@ export default function ShortsPage() {
 
   // 3. 활성 클립으로 재타깃한다. 세 경로:
   //    ① 같은 영상  → front에서 seekTo (즉시)
-  //    ② 다른 영상이지만 back에 미리 버퍼링됨 → back을 앞으로 스왑 (즉시, 무갭)
+  //    ② 다른 영상이지만 back에 불러둠(cue) → back을 앞으로 스왑
   //    ③ 다른 영상 + 미준비 → front에서 loadVideoById (포스터 마스킹, 폴백)
-  //    전환 후 항상 prepareBack으로 "다음 클립"을 back에 미리 버퍼링한다.
+  //    전환 후 항상 prepareBack으로 "다음 클립"을 back에 불러둔다(재생 없음).
   const activateClip = (clipId: string) => {
     const front = getPlayer();
     const clip = findClip(clipId);
@@ -919,25 +926,28 @@ export default function ShortsPage() {
         front.playVideo();
         setPosterUrl('');
       } else if (backVideoIdRef.current === vId && backReadyRef.current && getBackPlayer()) {
-        // ② 미리 버퍼링된 back으로 스왑 → 무갭
-        console.log('[Shorts] 전환 경로 ② 스왑(무갭) — ' + clipId + ' video=' + vId);
+        // ② 미리 불러온(cue) back으로 스왑 — 플레이어·메타는 준비돼 있고 버퍼링은 여기서 시작
+        console.log('[Shorts] 전환 경로 ② 스왑(cue) — ' + clipId + ' video=' + vId);
         frontIsARef.current = !frontIsARef.current;
         applyFrontVisual();
         // 옛 front(이제 back)를 즉시 음소거·정지 — 안 하면 가려진 채 계속
         // 재생돼 이중 음성이 난다. (prepareBack이 early-return해도 안전하도록 여기서)
         try { const oldFront = getBackPlayer(); oldFront?.mute?.(); oldFront?.pauseVideo?.(); } catch (e) {}
-        // 새 front가 됐으니 남아있는 프리버퍼 정지 타이머는 취소
-        if (backPauseTimerRef.current) { clearTimeout(backPauseTimerRef.current); backPauseTimerRef.current = null; }
         const newFront = getPlayer();
         loadedVideoIdRef.current = vId;
         backVideoIdRef.current = '';
         backReadyRef.current = false;
+        const cuedAt = backStartRef.current;
+        backStartRef.current = -1;
         try {
           newFront.setPlaybackRate?.(1.0);
-          newFront.seekTo(start, true);
+          // cue 할 때 이미 시작 지점을 줬다. 같은 지점이면 seekTo 를 건너뛴다 —
+          // CUED 상태에서 seekTo+play 는 play 만보다 0.5초가량 느렸다(실측
+          // ~1.2초 vs ~0.65초). 같은 영상의 다른 클립으로 넘어간 경우만 seek.
+          if (cuedAt !== start) newFront.seekTo(start, true);
           newFront.playVideo();
         } catch (e) {}
-        setPosterUrl(''); // 버퍼 warm → 검은 화면 없음
+        setPosterUrl(''); // cue 상태라 썸네일이 이미 떠 있다
       } else {
         // ③ 미준비 → front에서 직접 로드 (포스터로 갭 마스킹)
         console.log('[Shorts] 전환 경로 ③ 미준비 로드(버퍼링) — ' + clipId + ' video=' + vId + ' | backVid=' + backVideoIdRef.current + ' backReady=' + backReadyRef.current);
@@ -1016,29 +1026,24 @@ export default function ShortsPage() {
 
     const onState = (slot: 'A' | 'B', event: any) => {
       const state = event.data;
-      // 가로로 눕힌 채 재생이 "시작"되는 경우(가로로 앱을 열었을 때 onReady 의
-      // 첫 재생, 프리버퍼 등)도 막는다 — 위 effect 는 방향이 "바뀔 때"만 돈다.
-      if (state === YT.PlayerState.PLAYING && isPhoneLandscape()) {
+      // 화면에 보이지 않는 플레이어는 재생하지 않는다 — 시작되면 즉시 멈춘다.
+      //   · back(투명, 다음 클립 대기)
+      //   · 쇼츠 탭이 아닐 때(스테이지가 display:none)
+      //   · 폰을 가로로 눕혔을 때(RotateGuard 가 화면을 숨김)
+      // RMF "절반 이상 보이기 전엔 자동재생 시작 금지", Developer Policies III.I.9.
+      // seekTo() 는 시작 전(-1)·CUED 상태에서 부르면 재생을 시작하므로(실측),
+      // 어느 경로로든 새어 나올 수 있어 여기서 한 번 더 막는다.
+      if (state === YT.PlayerState.PLAYING &&
+          (!isFrontSlot(slot) || activeTabRef.current !== 'shorts' || isPhoneLandscape())) {
         try { event.target.pauseVideo(); } catch (e) {}
+        if (!isFrontSlot(slot)) console.warn('[Shorts] back 이 재생을 시작해 즉시 정지했다 — 경로 확인 필요');
         return;
       }
       if (!isFrontSlot(slot)) {
-        // BACK: 프리버퍼 중. muted로 재생해 버퍼를 채우되, PREBUFFER_MAX_SEC초
-        // 뒤 정지해 데이터를 아낀다(예전엔 영상 끝까지 재생 → 데이터 폭식).
-        // 대부분 스크롤은 그 안에 일어나 hot 스왑(즉시), 이후엔 8초+ 버퍼가
-        // 남아 거의 즉시. 스왑 시 seekTo(start)는 버퍼된 구간이라 빠르다.
-        if (state === YT.PlayerState.PLAYING && !backReadyRef.current) {
+        // BACK: 다음 클립이 올라오면(CUED) 스왑 가능 표시.
+        if (state === YT.PlayerState.CUED && backVideoIdRef.current) {
           backReadyRef.current = true;
-          const target = event.target;
-          if (backPauseTimerRef.current) clearTimeout(backPauseTimerRef.current);
-          backPauseTimerRef.current = setTimeout(() => {
-            try { target.pauseVideo(); } catch (e) {}
-            backPauseTimerRef.current = null;
-          }, PREBUFFER_MAX_SEC * 1000);
-          try {
-            const vd = target.getVideoData?.();
-            console.log('[Shorts] 프리버퍼 시작(' + PREBUFFER_MAX_SEC + '초 후 정지) — back video=' + (vd?.video_id || '?'));
-          } catch (e) {}
+          console.log('[Shorts] 다음 클립 준비됨(CUED, 재생 없음) — back video=' + backVideoIdRef.current);
         }
         return;
       }
@@ -1099,23 +1104,30 @@ export default function ShortsPage() {
         events: {
           onReady: (event: any) => {
             event.target.mute(); // 항상 muted로 시작 (정책·자동재생 안전)
-            event.target.seekTo(startSec, true);
-            // front만 초기 재생. back은 prepareBack이 로드/워밍할 때까지 정지 대기.
-            if (isFrontInit && activeTabRef.current === 'shorts') {
-              setTimeout(() => {
-                try {
-                  if (activePresetIdRef.current && activePresetIdRef.current !== firstClip.clip_id) {
-                    activateClip(activePresetIdRef.current);
-                    return;
-                  }
-                  event.target.seekTo(startSec, true);
-                  event.target.playVideo();
-                  setIsPlaying(true);
-                  // 첫 클립 재생 시작 → 다음 클립을 back에 미리 준비
-                  prepareBack(firstClip.clip_id);
-                } catch (e) {}
-              }, 300);
+            // seekTo() 는 아직 시작 전인 영상에 부르면 재생을 "시작"한다(실측).
+            // 예전엔 여기서 무조건 seekTo 를 불러, 홈 탭에서 생성된 front(스테이지
+            // display:none)와 back(opacity 0)이 보이지 않는 채 재생됐다.
+            // back 은 아무것도 하지 않는다 — prepareBack 이 다음 클립을 cue 한다.
+            if (!isFrontInit) return;
+            if (activeTabRef.current !== 'shorts') {
+              // 쇼츠 화면이 숨겨져 있다 — 시작 지점에 올려두기만 한다.
+              // 쇼츠 탭에 들어오면 탭 효과가 playVideo 한다.
+              try { event.target.cueVideoById({ videoId, startSeconds: startSec }); } catch (e) {}
+              return;
             }
+            setTimeout(() => {
+              try {
+                if (activePresetIdRef.current && activePresetIdRef.current !== firstClip.clip_id) {
+                  activateClip(activePresetIdRef.current);
+                  return;
+                }
+                event.target.seekTo(startSec, true);
+                event.target.playVideo();
+                setIsPlaying(true);
+                // 첫 클립 재생 시작 → 다음 클립을 back에 불러둔다(재생 없음)
+                prepareBack(firstClip.clip_id);
+              } catch (e) {}
+            }, 300);
           },
           onStateChange: (event: any) => onState(slot, event),
           onError: (event: any) => onErr(slot, event),
@@ -1136,7 +1148,6 @@ export default function ShortsPage() {
     return () => {
       stopMonitoring();
       closeClipView(); // 앱 이탈 — 마지막 클립 시청 기록을 흘리지 않는다
-      if (backPauseTimerRef.current) { clearTimeout(backPauseTimerRef.current); backPauseTimerRef.current = null; }
       try { playerARef.current?.destroy?.(); } catch (e) {}
       try { playerBRef.current?.destroy?.(); } catch (e) {}
       playerARef.current = null;
@@ -1278,7 +1289,7 @@ export default function ShortsPage() {
         } catch (e) {}
       }
       // 쇼츠 탭 진입 시 다음 클립을 back에 미리 준비한다. 플레이어는 보통
-      // home 탭에서 생성되므로 onReady의 프리버퍼 경로가 실행되지 않는다 —
+      // home 탭에서 생성되므로 onReady의 준비 경로가 실행되지 않는다 —
       // 여기서 진입 시점에 확실히 한 번 건다.
       if (activePresetIdRef.current) prepareBack(activePresetIdRef.current);
     }
@@ -2395,8 +2406,7 @@ export default function ShortsPage() {
               <div className={styles.playerLayer}>
                 {/* 2-플레이어 풀: A/B가 겹쳐 있고 front만 보인다(applyFrontVisual이
                     opacity·z·pointer-events를 직접 토글). back은 가려진 채 다음
-                    클립을 미리 버퍼링한다. display:none을 쓰지 않는다 — 숨기면
-                    버퍼링이 멈춘다. */}
+                    클립을 불러만 둔다(cue, 재생 없음). */}
                 <div id="yt-host-a" className={styles.singleHost}></div>
                 <div id="yt-host-b" className={styles.singleHost}></div>
                 {/* 로딩 갭 포스터 — 다른 영상 버퍼링 동안 검은 화면 대신 그 클립
