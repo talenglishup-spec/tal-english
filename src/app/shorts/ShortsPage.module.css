@@ -3553,7 +3553,11 @@
    → 폭 430 에서 563px. 그래서 565px 이하면 이 모드. 가로로 넓은 창(데스크톱)은
    영상이 커져 띠가 얕아지므로 비율로도 거른다. */
 @container (max-height: 565px) or (min-aspect-ratio: 3/4) {
-  .topSection { right: 112px; bottom: calc(100cqh - var(--video-top) + 4px); }
+  /* 오른쪽 146px 은 레일(소리·저장·공유) 자리 — 42×3 + 틈 2×2 + 오른쪽 8 = 138 + 여유 8. */
+  .topSection { right: 146px; bottom: calc(100cqh - var(--video-top) + 4px); gap: 8px; }
+  /* 폭 320px 급에서는 배지와 자막 토글이 다 안 들어간다 — 겹치지 않고 배지 글자를 줄인다. */
+  .phaseBadge { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .advToggle { flex-shrink: 0; }
   .chipAnchor {
     top: auto;
     bottom: 12px;
@@ -3583,7 +3587,9 @@
     gap: 8px;
     padding-bottom: 6px;
   }
-  .actionRail { top: calc(var(--video-top) - 47px); right: 8px; gap: 6px; }
+  .actionRail { top: calc(var(--video-top) - 47px); right: 8px; gap: 2px; }
+  /* 버튼이 셋이라 손가락 영역을 44 → 42px 로 조금 줄인다(아이콘 26 + 8×2). */
+  .railBtn { padding: 8px; }
   /* 아래로 띄우면 영상 위에 앉는다 — 왼쪽(자막 ON 자리)으로 잠깐 띄운다. */
   .railToast { top: 50%; right: 100%; margin: 0 6px 0 0; transform: translateY(-50%); }
 }

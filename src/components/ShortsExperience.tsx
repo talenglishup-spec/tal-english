@@ -298,6 +298,16 @@ export default function ShortsPage() {
   // hasInteracted 플래그가 아닌 플레이어의 isMuted()가 진실이다.
   // 이 값이 true인 동안 "🔇 탭하여 소리 켜기" 칩을 영상마다 노출한다.
   const [isSoundMuted, setIsSoundMuted] = useState(true);
+  // 사용자가 🔊 버튼으로 "직접" 끈 상태. 자동재생 때문에 꺼진 것(isSoundMuted)과
+  // 구분한다 — 직접 끈 동안은 다음 클립에서 소리를 되살리지 않고, "탭하여 소리
+  // 켜기" 칩도 띄우지 않는다. 앱을 다시 열면 풀린다(다음 날 "소리가 고장났다"로
+  // 읽히지 않게 저장하지 않는다).
+  //
+  // 왜 필요한가: YouTube 정책 가이드는 볼륨 조절을 없애면 안 되는 표준 기능으로
+  // 꼽는다. controls:0 이라 유튜브 볼륨 버튼이 없고, 예전엔 소리를 한 번 켜면
+  // 앱 안에서 다시 끌 방법이 없었다. 음소거 오버레이는 가이드가 허용하는 종류다.
+  const [userMuted, setUserMuted] = useState(false);
+  const userMutedRef = useRef(false);
 
   // 모범답안 억양 선택 (AI TTS: 미국식/영국식) — localStorage에 유지
   const [accent, setAccentState] = useState<'us' | 'uk'>('us');
@@ -1033,10 +1043,15 @@ export default function ShortsPage() {
       // RMF "절반 이상 보이기 전엔 자동재생 시작 금지", Developer Policies III.I.9.
       // seekTo() 는 시작 전(-1)·CUED 상태에서 부르면 재생을 시작하므로(실측),
       // 어느 경로로든 새어 나올 수 있어 여기서 한 번 더 막는다.
+      //   · 스픽 화면(흰 전면 오버레이)이 활성 클립을 덮고 있을 때 — 지금은 이
+      //     화면에서 영상을 재생하는 경로가 없지만(다시 보기·넘어가기는 화면을
+      //     먼저 닫는다), 새 경로가 생겨도 가려진 채 재생되지 않게 막아 둔다.
+      const speakCovering = isFrontSlot(slot) && !!speakStageRef.current[activePresetIdRef.current];
       if (state === YT.PlayerState.PLAYING &&
-          (!isFrontSlot(slot) || activeTabRef.current !== 'shorts' || isPhoneLandscape())) {
+          (!isFrontSlot(slot) || activeTabRef.current !== 'shorts' || isPhoneLandscape() || speakCovering)) {
         try { event.target.pauseVideo(); } catch (e) {}
         if (!isFrontSlot(slot)) console.warn('[Shorts] back 이 재생을 시작해 즉시 정지했다 — 경로 확인 필요');
+        if (speakCovering) console.warn('[Shorts] 스픽 화면이 덮은 채 재생이 시작돼 즉시 정지했다 — 경로 확인 필요');
         return;
       }
       if (!isFrontSlot(slot)) {
@@ -1388,6 +1403,7 @@ export default function ShortsPage() {
   // muted로 되돌려 재생을 유지한다(이때는 기존 "🔇 탭하여 소리 켜기" 칩이 안내).
   const maybeRestoreSound = (clipId: string, player: any) => {
     if (!hasInteractedRef.current) return;
+    if (userMutedRef.current) return; // 사용자가 직접 껐다
     if (soundRestoreTriedRef.current[clipId]) return;
     soundRestoreTriedRef.current[clipId] = true;
     try {
@@ -1406,6 +1422,8 @@ export default function ShortsPage() {
   const enableSound = (clipId: string) => {
     setHasInteracted(true);
     hasInteractedRef.current = true;
+    userMutedRef.current = false;
+    setUserMuted(false);
     const player = getPlayer();
     if (player && player.unMute) {
       try {
@@ -1414,6 +1432,26 @@ export default function ShortsPage() {
       } catch (e) {}
     }
     setIsSoundMuted(false); // 폴링이 다음 틱에 실제 상태로 재확인
+  };
+
+  // 🔊/🔇 버튼 — 레일에서 언제든 소리를 켜고 끈다.
+  // 켤 때 재생은 건드리지 않는다(멈춰 둔 영상이 소리 켜는 순간 움직이면 놀란다).
+  // 버튼 탭 자체가 사용자 제스처라 unMute 가 브라우저에 막히지 않는다.
+  const toggleSound = () => {
+    const p = getPlayer();
+    if (isSoundMuted) {
+      setHasInteracted(true);
+      hasInteractedRef.current = true;
+      userMutedRef.current = false;
+      setUserMuted(false);
+      try { p?.unMute?.(); } catch (e) {}
+      setIsSoundMuted(false); // 폴링이 실제 상태로 재확인
+    } else {
+      userMutedRef.current = true;
+      setUserMuted(true);
+      try { p?.mute?.(); } catch (e) {}
+      setIsSoundMuted(true);
+    }
   };
 
   // 활성 클립의 실제 음소거 상태 폴링 — 칩 노출 판단의 단일 진실.
@@ -1918,7 +1956,9 @@ export default function ShortsPage() {
   // 컨트롤바·로고는 하단 스트립에서 그대로 직접 클릭된다(정책 준수).
   const handleCenterTap = (clipId: string) => {
     if (clipId !== activePresetIdRef.current) return;
-    if (isSoundMuted) { enableSound(clipId); return; }
+    // 자동재생으로 꺼진 소리만 중앙 탭으로 켠다. 사용자가 🔇로 직접 껐으면
+    // 중앙 탭은 재생·정지만 한다(소리는 다시 🔊로).
+    if (isSoundMuted && !userMutedRef.current) { enableSound(clipId); return; }
     const p = getPlayer();
     if (!p) return;
     try {
@@ -2022,7 +2062,7 @@ export default function ShortsPage() {
     if (player) {
       try {
         player.setPlaybackRate(1.0);
-        player.unMute();
+        if (!userMutedRef.current) player.unMute();
         player.seekTo(Number(clip.start_sec || 0), true);
         player.playVideo();
         setIsPlaying(true);
@@ -2045,7 +2085,7 @@ export default function ShortsPage() {
     const player = getPlayer();
     if (player && player.playVideo) {
       try {
-        player.unMute();
+        if (!userMutedRef.current) player.unMute();
         player.playVideo();
         setIsPlaying(true);
         startMonitoring(clipId);
@@ -2477,7 +2517,7 @@ export default function ShortsPage() {
 
                           {/* muted 안내 — 영상 중앙(일시정지 버튼) 아래에 고정.
                               활성 클립이 실제로 음소거인 동안 매 영상 노출. */}
-                          {isCurrentActive && isSoundMuted && !speakMode[clip.clip_id] && !speakStage[clip.clip_id] && (
+                          {isCurrentActive && isSoundMuted && !userMuted && !speakMode[clip.clip_id] && !speakStage[clip.clip_id] && (
                             <div className={styles.chipAnchor}>
                               <button
                                 type="button"
@@ -2583,10 +2623,33 @@ export default function ShortsPage() {
                           </div>
                           </div>
 
-                          {/* 위 띠 오른쪽 액션 레일 — 저장(북마크) + 공유.
+                          {/* 위 띠 오른쪽 액션 레일 — 소리 + 저장(북마크) + 공유.
                               영상 위가 아니라 플레이어 바깥 띠에 둔다. */}
                           {isCurrentActive && (
                             <div className={styles.actionRail}>
+                              <button
+                                type="button"
+                                className={styles.railBtn}
+                                onClick={(e) => { e.stopPropagation(); toggleSound(); }}
+                                aria-label={isSoundMuted ? '소리 켜기' : '소리 끄기'}
+                                aria-pressed={isSoundMuted}
+                              >
+                                <svg className={styles.railIcon} viewBox="0 0 24 24" width="26" height="26"
+                                  fill="none" stroke="#ffffff" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
+                                  <path d="M11 5 6 9H2v6h4l5 4V5z" fill="#ffffff" />
+                                  {isSoundMuted ? (
+                                    <>
+                                      <path d="m23 9-6 6" />
+                                      <path d="m17 9 6 6" />
+                                    </>
+                                  ) : (
+                                    <>
+                                      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                                      <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                                    </>
+                                  )}
+                                </svg>
+                              </button>
                               <button
                                 type="button"
                                 className={`${styles.railBtn} ${savedClips.has(clip.clip_id) ? styles.railBtnActive : ''}`}
