@@ -3593,3 +3593,17 @@
   /* 아래로 띄우면 영상 위에 앉는다 — 왼쪽(자막 ON 자리)으로 잠깐 띄운다. */
   .railToast { top: 50%; right: 100%; margin: 0 6px 0 0; transform: translateY(-50%); }
 }
+
+/* 섞기 시험 모드(?shuffle=…) 전용 — 방식·넘김 시간 실측. 영상 상자 밖 위 띠 왼쪽.
+   누르기를 가로채지 않는다. 일반 사용자에게는 뜨지 않는다. */
+.shuffleProbe {
+  position: absolute;
+  top: 2px;
+  left: 6px;
+  right: 6px;
+  z-index: 5;
+  pointer-events: none;
+  font: 700 10px/1.35 system-ui, sans-serif;
+  color: #facc15;
+  text-shadow: 0 1px 2px #000;
+}

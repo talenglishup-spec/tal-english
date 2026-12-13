@@ -16,7 +16,7 @@ import { isPhoneLandscape, onOrientationChange } from '@/lib/phoneLandscape';
 import { STAFF_EMAILS } from '@/lib/staff';
 import { splitCaption, captionText } from '@/lib/caption';
 import { pickFromPools } from '@/lib/clipLookup';
-import { shuffleByVideo } from '@/lib/clipShuffle';
+import { orderClips, parseShuffleMode, shuffleModeLabel, type ShuffleMode } from '@/lib/clipShuffle';
 import { sortClipsByLevel, getCurrentLevel, clipsOfLevel, getLevels, isLevelCleared, levelLabel, expressionsOfLevel, levelProgress, getUnlockedLevels, expressionKeyOf, passedExpressionKeysByLevel, isExpressionPassedInItsLevel, isExpressionPassed } from '@/lib/levels';
 import { initSessionTracking, trackTabEnter, trackClipView, trackEvent } from '@/lib/track';
 
@@ -49,6 +49,18 @@ const PRIVILEGED_FEED_EMAILS = STAFF_EMAILS;
 const PREVIEW_AS_USER_KEY = 'tal_preview_as_user';
 const HANDS_FREE_KEY = 'tal_hands_free';
 const SPEAK_HINT_KEY = 'tal_speak_hint_seen';
+
+// 듣기 트랙(인터뷰·라커룸)을 섞는 방식 — 모두에게 적용되는 기본값.
+// 'video'(영상 단위) · 'random'(완전 랜덤) · 'run3'(같은 영상 최대 3개 연속).
+// 비교와 근거는 lib/clipShuffle 머리 주석.
+const DEFAULT_SHUFFLE_MODE: ShuffleMode = { kind: 'byVideo' };
+// 기기별 시험용 덮어쓰기. 주소에 ?shuffle=random 처럼 붙여 한 번 열면 이 기기에
+// 저장되고, ?shuffle=off 로 지운다. 덮어쓰기가 있는 동안에만 화면 왼쪽 위에
+// 방식과 넘김 시간(실측)을 작게 띄운다 — 폰에서 방식을 고를 숫자를 얻으려고.
+const SHUFFLE_OVERRIDE_KEY = 'tal_shuffle_mode';
+function readShuffleOverride(): ShuffleMode | null {
+  try { return parseShuffleMode(localStorage.getItem(SHUFFLE_OVERRIDE_KEY)); } catch (e) { return null; }
+}
 const SPEAK_HINT_MS = 5000; // 확인 버튼이 없는 대신 이만큼 뒤 저절로 사라진다
 
 /**
@@ -308,6 +320,23 @@ export default function ShortsPage() {
   // 앱 안에서 다시 끌 방법이 없었다. 음소거 오버레이는 가이드가 허용하는 종류다.
   const [userMuted, setUserMuted] = useState(false);
   const userMutedRef = useRef(false);
+
+  // 섞기 시험 모드(?shuffle=…) — 켜져 있을 때만 넘김 시간을 잰다.
+  // 스와이프로 activateClip 이 불린 순간부터 앞 플레이어가 PLAYING 이 될 때까지.
+  const [shuffleTest, setShuffleTest] = useState<ShuffleMode | null>(null);
+  const switchProbeRef = useRef<{ t0: number; sameVideo: boolean } | null>(null);
+  const shuffleTestRef = useRef(false); // activateClip 은 effect 안 클로저에서도 불려 state 대신 ref
+  const [switchStats, setSwitchStats] = useState({ lastMs: 0, lastSame: true, sameN: 0, sameSum: 0, diffN: 0, diffSum: 0 });
+  useEffect(() => {
+    try {
+      const q = new URLSearchParams(window.location.search).get('shuffle');
+      if (q === 'off') localStorage.removeItem(SHUFFLE_OVERRIDE_KEY);
+      else if (q && parseShuffleMode(q)) localStorage.setItem(SHUFFLE_OVERRIDE_KEY, q.toLowerCase());
+    } catch (e) {}
+    const o = readShuffleOverride();
+    shuffleTestRef.current = !!o;
+    setShuffleTest(o);
+  }, []);
 
   // 모범답안 억양 선택 (AI TTS: 미국식/영국식) — localStorage에 유지
   const [accent, setAccentState] = useState<'us' | 'uk'>('us');
@@ -927,6 +956,7 @@ export default function ShortsPage() {
     const vId = getYoutubeId(clip.youtube_url);
     if (!vId) return;
     const start = Number(clip.start_sec || 0);
+    if (shuffleTestRef.current) switchProbeRef.current = { t0: performance.now(), sameVideo: loadedVideoIdRef.current === vId };
     try {
       if (loadedVideoIdRef.current === vId) {
         // ① 같은 영상
@@ -1066,6 +1096,15 @@ export default function ShortsPage() {
       const activeId = activePresetIdRef.current;
       if (state === YT.PlayerState.PLAYING) {
         errorSkipCountRef.current = 0;
+        const probe = switchProbeRef.current;
+        if (probe) {
+          switchProbeRef.current = null;
+          const ms = Math.round(performance.now() - probe.t0);
+          console.log('[Shorts] 넘김 시간 ' + ms + 'ms — ' + (probe.sameVideo ? '같은 영상' : '다른 영상'));
+          setSwitchStats(st => probe.sameVideo
+            ? { ...st, lastMs: ms, lastSame: true, sameN: st.sameN + 1, sameSum: st.sameSum + ms }
+            : { ...st, lastMs: ms, lastSame: false, diffN: st.diffN + 1, diffSum: st.diffSum + ms });
+        }
         setPosterUrl('');
         maybeRestoreSound(activeId, event.target);
         setIsPlaying(true);
@@ -1898,10 +1937,14 @@ export default function ShortsPage() {
     // 섞는 건 여기 한 번뿐이다. 결과를 groupFeed 에 담아 두므로 스크롤
     // 중에는 순서가 고정된다 — 렌더마다 섞으면 같은 클립을 두 번 보거나
     // 건너뛴다.
-    const ordered = shuffleByVideo(
+    const mode = readShuffleOverride() || DEFAULT_SHUFFLE_MODE;
+    const ordered = orderClips(
       card.clips,
       (c: any) => getYoutubeId(String(c?.youtube_url || '')) || String(c?.youtube_url || ''),
+      mode,
     );
+    console.log('[Shorts] 듣기 트랙 섞기 — ' + shuffleModeLabel(mode) + ' · ' + ordered.length + '개');
+    setSwitchStats({ lastMs: 0, lastSame: true, sameN: 0, sameSum: 0, diffN: 0, diffSum: 0 });
 
     const first = ordered[0];
     if (!first) return;
@@ -2461,6 +2504,16 @@ export default function ShortsPage() {
                   </div>
                 )}
               </div>
+
+              {/* 섞기 시험 모드에서만 — 방식과 넘김 시간 실측. 영상 상자 밖(위 띠)에 둔다. */}
+              {shuffleTest && (
+                <div className={styles.shuffleProbe} aria-hidden="true">
+                  {(groupFeed ? shuffleModeLabel(shuffleTest) : '경기(섞기 안 함)')}
+                  {switchStats.lastMs > 0 && ` · 방금 ${(switchStats.lastMs / 1000).toFixed(2)}초(${switchStats.lastSame ? '같은' : '다른'} 영상)`}
+                  {switchStats.diffN > 0 && ` · 다른 영상 ${switchStats.diffN}회 평균 ${(switchStats.diffSum / switchStats.diffN / 1000).toFixed(2)}초`}
+                  {switchStats.sameN > 0 && ` · 같은 영상 ${switchStats.sameN}회 평균 ${(switchStats.sameSum / switchStats.sameN / 1000).toFixed(2)}초`}
+                </div>
+              )}
 
               {/* 수직 스냅 스크롤링 쇼츠 피드 (투명 오버레이 카드) */}
               <div
