@@ -16,6 +16,7 @@ import { isPhoneLandscape, onOrientationChange } from '@/lib/phoneLandscape';
 import { STAFF_EMAILS } from '@/lib/staff';
 import { splitCaption, captionText } from '@/lib/caption';
 import { pickFromPools } from '@/lib/clipLookup';
+import { feedRenderCount } from '@/lib/feedWindow';
 import { orderClips, parseShuffleMode, shuffleModeLabel, type ShuffleMode } from '@/lib/clipShuffle';
 import { sortClipsByLevel, getCurrentLevel, clipsOfLevel, getLevels, isLevelCleared, levelLabel, expressionsOfLevel, levelProgress, getUnlockedLevels, expressionKeyOf, passedExpressionKeysByLevel, isExpressionPassedInItsLevel, isExpressionPassed } from '@/lib/levels';
 import { initSessionTracking, trackTabEnter, trackClipView, trackEvent } from '@/lib/track';
@@ -740,6 +741,20 @@ export default function ShortsPage() {
   const feedClipsRef = useRef<any[]>([]);
   useEffect(() => { feedClipsRef.current = feedClips; }, [feedClips]);
 
+  // 실제로 그리는 카드 — 앞에서부터 30장씩, 보는 카드가 끝에서 5장 앞에 닿으면
+  // 다음 30장을 붙인다(lib/feedWindow). 클립 순서·다음 클립 계산은 계속
+  // feedClips 전체 기준이고, DOM·IntersectionObserver 만 이 목록을 쓴다.
+  // 개수와 목록을 따로 메모한다 — 넘길 때마다 새 배열이 생기면 스크롤 감지
+  // effect 가 매번 다시 설치된다. 개수가 바뀔 때(30장 단위)만 새 목록.
+  const renderCount = useMemo(
+    () => feedRenderCount(feedClips.length, feedClips.findIndex((c: any) => c.clip_id === activePresetId)),
+    [feedClips, activePresetId],
+  );
+  const renderedClips = useMemo(
+    () => (renderCount === feedClips.length ? feedClips : feedClips.slice(0, renderCount)),
+    [feedClips, renderCount],
+  );
+
   // 다음 클립 썸네일 프리로드 — 활성 클립이 바뀔 때마다 뒤 2개 클립의
   // 썸네일을 미리 받아, 스크롤로 도착하는 순간 포스터가 지연 없이 뜨게 한다.
   // (같은 video_id는 seekTo 즉시 전환이라 포스터가 안 뜨므로, 다른 영상만 대상)
@@ -1222,7 +1237,7 @@ export default function ShortsPage() {
   // 돌면 IO/스크롤 리스너가 영영 등록되지 않는다 — 플레이어 생성 effect와
   // 동일한 race. loading을 deps에 넣어 메인 JSX 커밋 후 등록한다.
   useEffect(() => {
-    if (loading || !containerRef.current || feedClips.length === 0) return;
+    if (loading || !containerRef.current || renderedClips.length === 0) return;
 
     const observerOptions = {
       root: containerRef.current,
@@ -1246,7 +1261,7 @@ export default function ShortsPage() {
 
     const observer = new IntersectionObserver(observerCallback, observerOptions);
 
-    feedClips.forEach((clip: any) => {
+    renderedClips.forEach((clip: any) => {
       const el = document.getElementById(`card-${clip.clip_id}`);
       if (el) observer.observe(el);
     });
@@ -1261,8 +1276,8 @@ export default function ShortsPage() {
       scrollDebounce = setTimeout(() => {
         const c = containerRef.current;
         if (!c || c.clientHeight === 0) return;
-        const idx = Math.max(0, Math.min(feedClips.length - 1, Math.round(c.scrollTop / c.clientHeight)));
-        const clip = feedClips[idx];
+        const idx = Math.max(0, Math.min(renderedClips.length - 1, Math.round(c.scrollTop / c.clientHeight)));
+        const clip = renderedClips[idx];
         if (clip && clip.clip_id !== activePresetIdRef.current) {
           handlePresetTransition(clip.clip_id);
         }
@@ -1275,7 +1290,8 @@ export default function ShortsPage() {
       if (scrollDebounce) clearTimeout(scrollDebounce);
       el?.removeEventListener('scroll', onScrollEnd);
     };
-  }, [loading, feedClips]);
+    // 카드가 30장 더 붙으면 새 카드도 관찰해야 해서 renderedClips 에 건다.
+  }, [loading, renderedClips]);
 
   // ── 피드 끝에서 처음으로 순환 ────────────────────────────
   // 마지막 영상에서 한 번 더 넘기면 이 스텝의 첫 영상으로 돌아간다.
@@ -1286,7 +1302,11 @@ export default function ShortsPage() {
     // 카드가 1장뿐이면 이미 끝이자 처음이라 순환할 게 없다.
     if (loading || !c || feedClips.length < 2) return;
 
-    const atBottom = () => c.scrollHeight - (c.scrollTop + c.clientHeight) < 8;
+    // 아직 다 그리지 않았으면 '끝'이 아니다 — 그린 카드의 끝에서 처음으로
+    // 되감으면 31번째부터는 영영 못 본다. 다음 묶음은 보는 카드가 끝에서
+    // 5장 앞에 닿을 때 붙으므로, 여기서는 순환만 막는다.
+    const allRendered = renderedClips.length === feedClips.length;
+    const atBottom = () => allRendered && c.scrollHeight - (c.scrollTop + c.clientHeight) < 8;
 
     // 스냅 스크롤 도중 연속 발화하지 않도록 잠깐 잠근다.
     let lockedUntil = 0;
@@ -1319,7 +1339,7 @@ export default function ShortsPage() {
       c.removeEventListener('touchend', onTouchEnd);
       c.removeEventListener('wheel', onWheel);
     };
-  }, [loading, feedClips]);
+  }, [loading, feedClips, renderedClips]);
 
   // 탭 변경 시 정지 및 제어
   useEffect(() => {
@@ -2524,7 +2544,7 @@ export default function ShortsPage() {
                 className={styles.shortsContainer}
               >
               {feedClips.length > 0 ? (
-                feedClips.map((clip: any) => {
+                renderedClips.map((clip: any) => {
                   const currentPhase = phases[clip.clip_id] || 1;
                   const rate = playbackRates[clip.clip_id] || 1.0;
                   const isCurrentActive = activePresetId === clip.clip_id;
