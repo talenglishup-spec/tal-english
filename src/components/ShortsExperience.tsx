@@ -53,7 +53,10 @@ const SPEAK_HINT_KEY = 'tal_speak_hint_seen';
 // 듣기 트랙(인터뷰·라커룸)을 섞는 방식 — 모두에게 적용되는 기본값.
 // 'video'(영상 단위) · 'random'(완전 랜덤) · 'run3'(같은 영상 최대 3개 연속).
 // 비교와 근거는 lib/clipShuffle 머리 주석.
-const DEFAULT_SHUFFLE_MODE: ShuffleMode = { kind: 'byVideo' };
+// 2026-12-14 완전 랜덤으로 바꿨다 — 폰에서 ?shuffle=random 으로 직접 넘겨 보고
+// 넘김 속도가 괜찮다고 판단했다. 영상이 몰려 있어 넘길 때 약 2/3~3/4 가
+// 다른 영상 전환이다. 느리다는 말이 나오면 'run3' 이 다음 후보다.
+const DEFAULT_SHUFFLE_MODE: ShuffleMode = { kind: 'random' };
 // 기기별 시험용 덮어쓰기. 주소에 ?shuffle=random 처럼 붙여 한 번 열면 이 기기에
 // 저장되고, ?shuffle=off 로 지운다. 덮어쓰기가 있는 동안에만 화면 왼쪽 위에
 // 방식과 넘김 시간(실측)을 작게 띄운다 — 폰에서 방식을 고를 숫자를 얻으려고.
@@ -1930,9 +1933,9 @@ export default function ShortsPage() {
     // 듣기 트랙은 들어올 때마다 순서를 섞는다 — 레벨이 없어서 시트 순서를
     // 그대로 쓰면 올 때마다 같은 클립으로 시작한다.
     //
-    // 평평하게 섞지 않고 영상 단위로 섞는다. 인터뷰 35개가 영상 5편,
-    // 라커룸 27개가 3편에 몰려 있어서 다 섞으면 거의 매 스와이프가
-    // loadVideoById 가 된다. clipShuffle 의 주석 참고.
+    // 섞는 방식은 DEFAULT_SHUFFLE_MODE(기기별 ?shuffle= 덮어쓰기 우선).
+    // 다른 영상으로 넘어갈 때마다 영상을 새로 불러오므로, 방식이 넘김
+    // 속도를 좌우한다. clipShuffle 의 주석 참고.
     //
     // 섞는 건 여기 한 번뿐이다. 결과를 groupFeed 에 담아 두므로 스크롤
     // 중에는 순서가 고정된다 — 렌더마다 섞으면 같은 클립을 두 번 보거나

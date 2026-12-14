@@ -37,7 +37,9 @@
  * 방식이다 — 매번 반드시 영상을 바꾼다.
  *
  * 전환 비용(PC 실측 2026-12-10): 같은 영상 seek 약 0.1초, 다른 영상(cue 후
- * 재생) 약 0.65초. 폰·LTE 값은 아직 없다 — 방식을 고를 때 그 숫자가 기준이다.
+ * 재생) 약 0.65초. 2026-12-14 폰에서 random 을 직접 넘겨 보고 괜찮다고 판단해
+ * 기본값을 random 으로 바꿨다(ShortsExperience 의 DEFAULT_SHUFFLE_MODE).
+ * 아래 shuffleByVideo 는 'video' 방식으로 남겨 둔다.
  */
 
 export type RandomFn = () => number;
