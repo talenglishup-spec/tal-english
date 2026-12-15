@@ -391,8 +391,15 @@ export default function ShortsPage() {
   // 핸즈프리 자동 넘김 예약 — 채점 화면을 한 번이라도 누르면 취소한다.
   // 예전엔 통과 1.5초 뒤 무조건 넘어가서 "내 발음"을 누를 틈이 없었다(12/15).
   const autoNextTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 채점 결과가 오기 전(로딩 중)에 누른 것도 "잠깐 볼게"로 친다 — 그땐 아직
+  // 취소할 예약이 없어서, 이 표시가 없으면 결과가 오자마자 넘어가 버린다.
+  const reviewTouchedRef = useRef(false);
   const cancelAutoNext = () => {
     if (autoNextTimerRef.current) { clearTimeout(autoNextTimerRef.current); autoNextTimerRef.current = null; }
+  };
+  const onReviewPointerDown = () => {
+    if (speakStageRef.current[activePresetIdRef.current] === 'review') reviewTouchedRef.current = true;
+    cancelAutoNext();
   };
   useEffect(() => { handsFreeRef.current = handsFree; }, [handsFree]);
   useEffect(() => {
@@ -1656,6 +1663,7 @@ export default function ShortsPage() {
         if (clipViewRef.current?.clipId === clipId) {
           clipViewRef.current.completed = true;
         }
+        reviewTouchedRef.current = false; // 새 채점 화면 — 녹음 중 누른 정지 버튼은 세지 않는다
         setStage(clipId, 'review');
         scoreRecording(clipId, blob);
       };
@@ -1826,7 +1834,7 @@ export default function ShortsPage() {
         // ⑦ 핸즈프리: 합격 시 잠시 후 자동으로 다음 클립으로 이동.
         // 그 사이 채점 화면을 누르면(내 발음·모범 발음 등) 취소되고, 넘어가기를
         // 누를 때까지 기다린다(cancelAutoNext). 누를 틈을 주려고 1.5→3초.
-        if (handsFreeRef.current) {
+        if (handsFreeRef.current && !reviewTouchedRef.current) {
           cancelAutoNext();
           autoNextTimerRef.current = setTimeout(() => {
             autoNextTimerRef.current = null;
@@ -2805,7 +2813,7 @@ export default function ShortsPage() {
                     className={`${styles.speakStageOverlay} ${styles.overlayBlurActive}`}
                     // 채점 화면 어디든 누르면 핸즈프리 자동 넘김을 멈춘다 — 버튼 밖을
                     // 눌러도 "잠깐 볼게"라는 뜻이다. 캡처 단계라 버튼 동작은 그대로.
-                    onPointerDownCapture={cancelAutoNext}
+                    onPointerDownCapture={onReviewPointerDown}
                   >
                     <div className={styles.lockContent}>
 

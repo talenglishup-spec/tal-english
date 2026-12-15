@@ -400,7 +400,18 @@ export type EarlyDecision = { done: false } | { done: true; result: Judgement | 
  *  - 아직 아무도 합격이 아니면, 늦게 오는 후보가 합격시킬 수 있으므로 전부 기다린다.
  * 화면에 보일 받아쓰기는 그 시점까지 온 후보 중에서 고른다.
  */
-export function judgeSpeechEarly(target: string, stt: SttPartial): EarlyDecision {
+export function judgeSpeechEarly(
+  target: string,
+  stt: SttPartial,
+  opts: { giveUpWhisper?: boolean } = {},
+): EarlyDecision {
+  // whisper 대기 상한(12/15): 서울 서버에선 whisper가 중앙값 ~2초, 길면 3초 넘게
+  // 걸려 오답이 3~4초까지 늘었다. 라우트가 빠른 두 후보가 온 뒤 일정 시간이
+  // 지나면 giveUpWhisper로 다시 부른다 — 그때 아직 안 온 whisper는 실패로 본다.
+  // 단, mini가 실패해 whisper가 무음 판정 기준이면 포기하지 않는다.
+  if (opts.giveUpWhisper && stt.whisper === undefined && typeof stt.mini === 'string' && stt.full !== undefined) {
+    stt = { ...stt, whisper: null };
+  }
   const settled = stt.full !== undefined && stt.mini !== undefined && stt.whisper !== undefined;
   if (settled) return { done: true, result: judgeSpeech(target, stt as SttTriple) };
 

@@ -123,10 +123,25 @@ export async function POST(req: NextRequest) {
     // 판정: 점수 숫자가 아니라 "표현을 맞게 말했는가" — 내용어의 PASS_RATIO
     // 이상이 순서대로 인식되면 합격(쇼츠·챌린지·재도전 공통 단일 기준).
     // 모든 호출이 8초 안에 끝나거나 실패하므로 이 대기는 반드시 끝난다.
+    // whisper 대기 상한 — full·mini가 다 왔는데 판정이 안 났으면(둘 다 오답)
+    // whisper는 WHISPER_GRACE_MS만 더 기다린다. 서울 서버에선 whisper가 중앙값
+    // ~2초라 오답이 3~4초까지 늘었다(12/15 폰 실측). whisper만 맞혀 주는 경우는
+    // 드물다(12/15 녹음 72건 중 1건).
+    const WHISPER_GRACE_MS = 800;
+    let graceTimer: ReturnType<typeof setTimeout> | null = null;
+    let giveUpWhisper = false;
     const best = await new Promise<Judgement | null>(resolve => {
       const check = () => {
-        const d = judgeSpeechEarly(target_phrase, stt);
-        if (d.done) { onArrive = null; resolve(d.result); }
+        const d = judgeSpeechEarly(target_phrase, stt, { giveUpWhisper });
+        if (d.done) {
+          onArrive = null;
+          if (graceTimer) clearTimeout(graceTimer);
+          resolve(d.result);
+          return;
+        }
+        if (!graceTimer && stt.full !== undefined && typeof stt.mini === 'string' && stt.whisper === undefined) {
+          graceTimer = setTimeout(() => { giveUpWhisper = true; check(); }, WHISPER_GRACE_MS);
+        }
       };
       onArrive = check;
       check();

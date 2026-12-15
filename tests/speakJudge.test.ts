@@ -291,6 +291,17 @@ test('조기 판정은 도착 순서와 무관하게 끝까지 기다린 판정�
   }
 });
 
+test('whisper 대기 상한: 빠른 둘이 다 와서 오답이면 whisper 없이 오답으로 끝낸다', () => {
+  const st: SttPartial = { full: 'trap', mini: 'Trap.', whisper: undefined };
+  assert.equal(judgeSpeechEarly('Drop!', st).done, false);           // 평소엔 기다린다
+  const d = judgeSpeechEarly('Drop!', st, { giveUpWhisper: true });  // 상한이 지나면
+  assert.ok(d.done && d.result && !d.result.passed && d.result.transcript.trim());
+  // full이 아직이면 포기하지 않는다 — full이 가장 정확한 후보다
+  assert.equal(judgeSpeechEarly('Drop!', { full: undefined, mini: 'Trap.', whisper: undefined }, { giveUpWhisper: true }).done, false);
+  // mini가 실패해 whisper가 무음 판정 기준이면 포기하지 않는다
+  assert.equal(judgeSpeechEarly('Drop!', { full: 'trap', mini: null, whisper: undefined }, { giveUpWhisper: true }).done, false);
+});
+
 test('조기 판정: mini가 오기 전엔 full의 합격을 믿지 않는다', () => {
   assert.equal(judgeSpeechEarly('Shoot!', { full: 'shoot', mini: undefined, whisper: undefined }).done, false);
   assert.equal(judgeSpeechEarly('Shoot!', { full: 'shoot', mini: undefined, whisper: 'Here we go' }).done, false);
