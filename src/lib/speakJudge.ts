@@ -15,6 +15,8 @@
  *  ③ STT 프롬프트에 정답 문구를 넣으면 무음 파일에서 정답을 그대로 지어내
  *     통과해버린다(검증: 무음 → "Man on!"). → 프롬프트는 정답 없는 일반 문장만
  *     쓰고, 무음에서 모델이 흔히 지어내는 문장은 발화 없음으로 본다.
+ *  ④ (12/15) gpt-4o-transcribe를 세 번째 후보로 더했다. 무음 판정은 지어내지
+ *     않는 두 모델에게만 맡긴다(judgeSpeech).
  */
 
 export const PASS_RATIO = 0.6;
@@ -340,4 +342,36 @@ export function pickBestTranscript(target: string, candidates: string[]): Judgem
       if (cur.ratio === best.ratio && HANGUL.test(best.transcript) && !HANGUL.test(cur.transcript)) return cur;
       return best;
     });
+}
+
+/**
+ * 세 STT의 받아쓰기(실패한 호출은 null).
+ *  - full:    gpt-4o-transcribe — 영어 발음 인식이 가장 정확하다. 단, 무음에서
+ *             축구 단어를 지어낸다(실측: "shoot", "dribble", "Keep the ball").
+ *  - mini:    gpt-4o-mini-transcribe — 한국식 발음을 한글로 적어 krEq로 통과시킨다
+ *             (체험단 통과 46건 중 6건이 이 경로). 무음에선 프롬프트를 되뇌거나 빈 값.
+ *  - whisper: whisper-1 — 무음에선 빈 값을 준다.
+ */
+export type SttTriple = { full: string | null; mini: string | null; whisper: string | null };
+
+/**
+ * 판정 — 세 후보 중 가장 잘 맞는 것을 고르되, 무음 여부는 지어내지 않는
+ * 두 모델(mini·whisper)로만 정한다. 그 둘이 모두 빈 값·노이즈면 full이 무슨
+ * 말을 적었든 발화 없음이다. 그러지 않으면 무음에서 "shoot"이 적혀 정답이
+ * "Shoot!"인 클립이 말 없이 통과된다.
+ *
+ * 2026-12-15 녹음 비교(화자 1명, 36개×2회): 평소 목소리 통과 37→43/54,
+ * 무음·잡음 6/6 발화 없음 유지.
+ *
+ * mini·whisper가 둘 다 실패하면 무음 여부를 알 수 없으므로 null — 라우트는
+ * 채점 실패로 응답해 다시 말하게 한다.
+ */
+export function judgeSpeech(target: string, stt: SttTriple): Judgement | null {
+  const guards = [stt.mini, stt.whisper].filter((t): t is string => t !== null);
+  if (guards.length === 0) return null;
+  const silent = guards.every(t => !t.trim() || isNoiseTranscript(t));
+  if (silent) return judgeTranscript(target, '');
+  // 동점이면 앞 후보를 남기므로 가장 정확한 full을 앞에 둔다
+  const cands = [stt.full, stt.mini, stt.whisper].filter((t): t is string => t !== null);
+  return pickBestTranscript(target, cands);
 }

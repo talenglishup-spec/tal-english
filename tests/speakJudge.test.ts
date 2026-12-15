@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   fuzzyEq, judgeTranscript, pickBestTranscript, isNoiseTranscript, STT_PROMPT,
-  WHISPER_PROMPT,
+  WHISPER_PROMPT, judgeSpeech,
 } from '../src/lib/speakJudge.ts';
 
 // ── 짧은 단어: 모음 차이는 허용, 자음 차이는 탈락 ──────────────
@@ -192,4 +192,46 @@ test('한글과 영문이 동점이면 영문을 보여준다', () => {
   const r = pickBestTranscript('Over me!', ['오버미', 'over me']);
   assert.equal(r.passed, true);
   assert.equal(r.transcript, 'over me');
+});
+
+// ── 세 모델 판정(judgeSpeech) — 2026-12-15 대표 녹음 비교의 실제 받아쓰기 ──
+const ECHO = STT_PROMPT; // mini가 무음에서 되뇌는 문장
+
+test('무음: full이 축구 단어를 지어내도 발화 없음', () => {
+  // 무음·잡음 녹음 3개 × 2회에서 full이 실제로 적은 것들
+  for (const full of ['heading', 'get', 'Oops', 'dribble', 'Training', 'shoot']) {
+    for (const mini of [ECHO, '']) {
+      const r = judgeSpeech('Shoot!', { full, mini, whisper: '' });
+      assert.ok(r);
+      assert.equal(r.passed, false, full);
+      assert.equal(r.transcript, '', full); // heard=false → "소리가 안 들렸어요"
+    }
+  }
+  // 프롬프트 되뇌기에 "context: ###" 껍데기가 붙어 와도 노이즈
+  const wrapped = `context: ###\n${STT_PROMPT}\n###`;
+  assert.equal(judgeSpeech('Training', { full: 'Training', mini: wrapped, whisper: '' })!.passed, false);
+});
+
+test('full이 새로 맞힌 발화는 통과', () => {
+  assert.ok(judgeSpeech('Hold!', { full: 'Hold.', mini: 'Point.', whisper: 'Orange' })!.passed);
+  assert.ok(judgeSpeech('Right foot!', { full: 'Right foot.', mini: 'Great foot.', whisper: 'Gray foot.' })!.passed);
+  assert.ok(judgeSpeech('Time!', { full: 'Time.', mini: 'Fine.', whisper: 'Fine.' })!.passed);
+  assert.ok(judgeSpeech('Yes', { full: 'Yes.', mini: '다시.', whisper: 'Nice.' })!.passed);
+});
+
+test('mini의 한글 받아쓰기 통과 경로는 그대로 남는다(체험단 실제 기록)', () => {
+  assert.ok(judgeSpeech('Double!', { full: 'The bird.', mini: '더블', whisper: 'THE BIRD' })!.passed);
+  assert.ok(judgeSpeech('(Line) Up!', { full: 'I know.', mini: '라인업', whisper: 'I know.' })!.passed);
+});
+
+test('whisper만 빈 값이어도 mini가 말을 들었으면 발화로 본다', () => {
+  assert.ok(judgeSpeech('Man on!', { full: 'Man on.', mini: 'Man on.', whisper: '' })!.passed);
+});
+
+test('호출 실패: mini·whisper가 둘 다 실패하면 판정 불가(null)', () => {
+  assert.equal(judgeSpeech('Shoot!', { full: 'shoot', mini: null, whisper: null }), null);
+  // 하나만 살아 있으면 그걸로 무음을 가린다
+  assert.equal(judgeSpeech('Shoot!', { full: 'shoot', mini: null, whisper: '' })!.passed, false);
+  assert.ok(judgeSpeech('Hold!', { full: 'Hold.', mini: null, whisper: 'Orange' })!.passed);
+  assert.ok(judgeSpeech('Hold!', { full: null, mini: 'Hold.', whisper: 'Orange' })!.passed);
 });
