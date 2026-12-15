@@ -22,11 +22,8 @@ function getSimilarityScore(s1: string, s2: string): number {
 // 조기 응답 뒤 after()가 늦은 STT(최대 8초)와 기록 저장을 마칠 시간
 export const maxDuration = 30;
 
-// 서울(icn1)에서 실행 — 시험 중(12/15). 미국 동부(기본 iad1)에서는 폰에서
-// 녹음을 보내고 결과를 받는 왕복에만 매번 약 1초가 붙었다(score_timing 실측:
-// 폰 전체 1.6~2.5초 중 서버 밖 0.9~1.3초). STT(OpenAI)는 한국에서 불러도
-// 0.5~0.7초로 큰 차이가 없었다. 효과가 없으면 이 줄만 지우면 원래대로 돌아간다.
-export const preferredRegion = 'icn1';
+// 실행 지역은 vercel.json regions(서울 icn1)가 정한다. 라우트별 preferredRegion은
+// Vercel이 무시했다(12/15 실측: 지정해도 iad1에서 실행).
 
 export async function POST(req: NextRequest) {
   const t0 = Date.now(); // 구간 시간 측정(진단) — 아래 timing 참고
