@@ -66,6 +66,8 @@ export async function POST(req: NextRequest) {
       'mic_denied', 'record_error', 'score_error', 'share', 'playback_error',
       // 유튜브 임베드 차단/삭제 — tab='yt<code>:<videoId>'
       'embed_error',
+      // 채점 왕복 시간 — tab='<폰 전체ms>|<서버ms>|<녹음KB><포맷>'
+      'score_timing',
     ]);
     const rows = events
       .filter((e: any) => VALID.has(e?.event))

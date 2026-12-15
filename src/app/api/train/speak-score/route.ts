@@ -23,8 +23,10 @@ function getSimilarityScore(s1: string, s2: string): number {
 export const maxDuration = 30;
 
 export async function POST(req: NextRequest) {
+  const t0 = Date.now(); // 구간 시간 측정(진단) — 아래 timing 참고
   try {
     const data = await req.formData();
+    const tForm = Date.now() - t0;
     const audio = data.get('audio') as Blob;
     const clip_id = data.get('clip_id') as string;
     // 진행 소스: 'shorts'(레벨 반영, 기본) | 'challenge' | 'collection_retry'
@@ -81,12 +83,14 @@ export async function POST(req: NextRequest) {
     // 판정은 조기 판정(judgeSpeechEarly)으로, 결과가 확정되는 순간 응답한다.
     // 가장 느린 whisper-1(중앙값 1.4초)을 매번 기다리지 않는다.
     const stt: SttPartial = { full: undefined, mini: undefined, whisper: undefined };
+    // 각 후보가 도착한 시각(요청 시작 기준 ms) — 어느 구간이 느린지 보려고
+    const arrivedMs: Record<keyof SttPartial, number | null> = { full: null, mini: null, whisper: null };
     let sttError: unknown = null;
     let onArrive: (() => void) | null = null;
     const track = (key: keyof SttPartial, p: Promise<string>) =>
       p.then(
-        t => { stt[key] = t; onArrive?.(); },
-        e => { stt[key] = null; sttError ??= e; onArrive?.(); },
+        t => { stt[key] = t; arrivedMs[key] = Date.now() - t0; onArrive?.(); },
+        e => { stt[key] = null; arrivedMs[key] = Date.now() - t0; sttError ??= e; onArrive?.(); },
       );
     const allStt = Promise.all([
       track('full', run('gpt-4o-transcribe', STT_PROMPT)),
@@ -106,6 +110,7 @@ export async function POST(req: NextRequest) {
     // 직접 조회한다. 클라이언트가 target_phrase를 임의로 조작해 채점을
     // 우회하는 것을 막기 위함.
     const clips = await clipsPromise;
+    const tClips = Date.now() - t0;
     const clip = clips.find(c => c.clip_id === clip_id);
     if (!clip || !clip.target_phrase) {
       return NextResponse.json({ error: 'Unknown clip_id' }, { status: 400 });
@@ -138,6 +143,7 @@ export async function POST(req: NextRequest) {
     const transcript = best.transcript;
     const score = getSimilarityScore(transcript, target_phrase); // 로그/분석용으로만 유지
     const decidedAt = { full: stt.full !== undefined, mini: stt.mini !== undefined, whisper: stt.whisper !== undefined };
+    const tDecide = Date.now() - t0;
 
     // 기록은 응답을 보낸 뒤에 한다 — 서버(미국)와 DB(아시아) 사이 왕복이라
     // 저장 두 건이 응답을 수백 ms 붙잡고 있었다. after()는 응답 후에도
@@ -152,7 +158,11 @@ export async function POST(req: NextRequest) {
           return decidedAt[k] ? v : `${v}*`; // * = 응답 뒤에 도착(판정에 안 쓰임)
         })
         .join(' | ');
-      console.log(`[STT] ${sttLine} → ${passed ? 'PASS' : 'FAIL'} | Target: "${target_phrase}"`);
+      // 구간 시간(ms, 요청 시작 기준): d=응답 시점, p=업로드 파싱, c=시트 조회,
+      // f·m·w=각 인식기 도착. 폰 쪽 전체 왕복은 score_timing 이벤트로 따로 온다.
+      const ms = (v: number | null) => (v === null ? '-' : String(v));
+      const timing = `[d${tDecide} p${tForm} c${tClips} f${ms(arrivedMs.full)} m${ms(arrivedMs.mini)} w${ms(arrivedMs.whisper)}]`;
+      console.log(`[STT] ${timing} ${sttLine} → ${passed ? 'PASS' : 'FAIL'} | Target: "${target_phrase}"`);
 
       let auth: Awaited<typeof authPromise>;
       try { auth = await authPromise; } catch (e) { console.error('[speak-score] auth failed:', e); return; }
@@ -192,7 +202,7 @@ export async function POST(req: NextRequest) {
         await supabase.from('activity_log').insert({
           player_id: user.id,
           event: 'stt_pair',
-          tab: `3: ${sttLine}`.slice(0, 300),
+          tab: `3: ${timing} ${sttLine}`.slice(0, 300),
           source: clip_id,
         });
       } catch (e) { /* 진단용이라 실패해도 채점에 영향 없음 */ }
@@ -203,7 +213,12 @@ export async function POST(req: NextRequest) {
     // 받아쓰기는 모두 발화가 없었던 경우이므로 transcript가 비어 있다.
     // 실측: 잡소리가 싱할라어 문장으로 적혀 전부 빨간 글씨가 떴고, 선수가
     // 같은 표현을 6번 다시 말했다(user-clip-124).
-    return NextResponse.json({ passed, score, transcript, words, heard: transcript.trim().length > 0 }, { status: 200 });
+    // server_ms: 서버가 응답을 만들기까지 걸린 시간 — 폰이 잰 전체 왕복에서
+    // 빼면 업로드·네트워크 몫이 나온다(score_timing).
+    return NextResponse.json(
+      { passed, score, transcript, words, heard: transcript.trim().length > 0, server_ms: tDecide },
+      { status: 200, headers: { 'Server-Timing': `form;dur=${tForm}, clips;dur=${tClips}, decide;dur=${tDecide}` } },
+    );
 
   } catch (err: any) {
     console.error('[speak-score API Error]:', err);

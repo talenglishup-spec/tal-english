@@ -1754,11 +1754,17 @@ export default function ShortsPage() {
       const controller = new AbortController();
       // 서버가 STT 두 모델을 병렬로 돌린다(각 8초 상한) — 콜드스타트까지 12초 여유
       const timeoutId = setTimeout(() => controller.abort(), 12000);
+      const tFetch = performance.now();
       const res = await fetch('/api/train/speak-score', { method: 'POST', body: formData, signal: controller.signal });
       clearTimeout(timeoutId);
 
       if (!res.ok) throw new Error('Speech API failed');
       const data = await res.json();
+      // 채점 왕복 시간(진단) — 서버 시간과 비교해 업로드·네트워크 몫을 가린다
+      trackEvent({
+        event: 'score_timing',
+        tab: `${Math.round(performance.now() - tFetch)}|${data.server_ms ?? '-'}|${Math.round(blob.size / 1024)}${ext[0]}`,
+      });
       const passed = data.passed;
       const scoreVal = data.score || 85;
 

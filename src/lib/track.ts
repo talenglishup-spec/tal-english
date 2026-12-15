@@ -32,7 +32,10 @@ type TrackEvent = {
     // 몇 개가 막혔는지"를 사후에 알 방법이 전혀 없다.
     // 차단은 클립이 아니라 영상 단위로 걸린다 — 한 영상이 여러 클립을 먹이므로
     // videoId가 clip_id보다 올바른 키다.
-    | 'embed_error';
+    | 'embed_error'
+    // 채점 왕복 시간(진단). tab = '<폰 전체ms>|<서버ms>|<녹음KB><포맷 첫 글자>'
+    //   예: '1834|850|28w'. 폰 전체 − 서버 = 업로드·네트워크 몫.
+    | 'score_timing';
   tab?: string;
   dwell_ms?: number;
   source?: 'organic' | 'push' | 'share';
