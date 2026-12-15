@@ -24,6 +24,7 @@
 
 import { GoogleSpreadsheet } from 'google-spreadsheet';
 import { JWT } from 'google-auth-library';
+import { after } from 'next/server';
 
 // ── Auth ──────────────────────────────────────────────────────
 const SHEET_ID      = process.env.GOOGLE_SHEET_ID!;
@@ -133,7 +134,13 @@ function parseSeconds(raw: string | undefined): number {
 // ── In-memory cache ───────────────────────────────────────────
 let _cache: ClipItem[] | null = null;
 let _cacheTime = 0;
-const CACHE_TTL = 60 * 1000; // 60초 인스턴스 캐시
+let _inflight: Promise<ClipItem[]> | null = null;
+const CACHE_TTL = 60 * 1000;      // 이 안이면 캐시를 그대로 쓴다
+// 이 안이면 옛 값을 바로 돌려주고 시트는 뒤에서 다시 읽는다(stale-while-revalidate).
+// 60초가 지날 때마다 시트 읽기(0.7~1초)가 채점 응답을 붙잡고 있었다 — 정답 표현을
+// 알아야 판정할 수 있어서다(12/16 폰 실측: 시트 0.98초가 서버 시간을 정함).
+// 이보다 오래된 캐시(한동안 요청이 없던 인스턴스)는 기다려서 새로 읽는다.
+const STALE_MAX = 10 * 60 * 1000;
 
 export function clearSheetCache() {
     _cache = null;
@@ -142,10 +149,27 @@ export function clearSheetCache() {
 
 // ── getClipItems ──────────────────────────────────────────────
 export async function getClipItems(): Promise<ClipItem[]> {
-    if (_cache && Date.now() - _cacheTime < CACHE_TTL) {
+    const age = Date.now() - _cacheTime;
+    if (_cache && age < CACHE_TTL) return _cache;
+    if (_cache && age < STALE_MAX) {
+        const p = refreshClipItems();
+        // 응답을 보낸 뒤에도 갱신을 마치게 한다. 요청 밖(빌드 등)에서 불리면
+        // after()가 던지므로 그냥 흘려보낸다 — 다음 요청이 이어서 쓴다.
+        try { after(p); } catch { /* 요청 범위 밖 */ }
         return _cache;
     }
+    return refreshClipItems();
+}
 
+/** 시트를 읽어 캐시를 채운다. 동시에 여러 번 불려도 한 번만 읽는다. */
+function refreshClipItems(): Promise<ClipItem[]> {
+    if (!_inflight) {
+        _inflight = loadClipItemsFromSheet().finally(() => { _inflight = null; });
+    }
+    return _inflight;
+}
+
+async function loadClipItemsFromSheet(): Promise<ClipItem[]> {
     try {
         await doc.loadInfo();
         const sheet = doc.sheetsByTitle['Clips'];

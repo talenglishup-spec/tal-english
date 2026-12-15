@@ -802,6 +802,48 @@ export default function ShortsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feedClips]);
 
+  // 클립 목록 새로 받기 — 앱이 다시 화면에 올라올 때(12/16).
+  // 목록은 앱이 켜질 때 한 번만 받아서, 폰에서 백그라운드로 켜 둔 동안 시트에서
+  // 끈 클립(active=FALSE)이 계속 보였다(실측: user-clip-21). 2분 넘게 지났으면
+  // 다시 받고, 내용이 같으면 상태를 건드리지 않는다(피드가 다시 그려지지 않게).
+  // 보던 클립이 빠졌으면 feedClips 교체 effect가 새 피드의 첫 클립으로 옮긴다.
+  const clipsLoadedAtRef = useRef(0);
+  const clipsSigRef = useRef('');
+  const catalogSigRef = useRef('');
+  useEffect(() => {
+    const CLIPS_REFRESH_MS = 2 * 60 * 1000;
+    const onVisible = async () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!clipsLoadedAtRef.current || Date.now() - clipsLoadedAtRef.current < CLIPS_REFRESH_MS) return;
+      clipsLoadedAtRef.current = Date.now();
+      try {
+        const [rSpeak, rAll] = await Promise.all([
+          fetch('/api/content/items?speak=1&all=1'),
+          fetch('/api/content/items?all=1'),
+        ]);
+        if (!rSpeak.ok || !rAll.ok) return;
+        const [dSpeak, dAll] = await Promise.all([rSpeak.json(), rAll.json()]);
+        // 빈 목록은 시트 조회 실패일 수 있다 — 지금 보던 걸 지우지 않는다
+        if (Array.isArray(dSpeak.items) && dSpeak.items.length > 0) {
+          const sig = JSON.stringify(dSpeak.items);
+          if (sig !== clipsSigRef.current) {
+            clipsSigRef.current = sig;
+            setClips(sortClipsByLevel(dSpeak.items));
+          }
+        }
+        if (Array.isArray(dAll.items) && dAll.items.length > 0) {
+          const sig = JSON.stringify(dAll.items);
+          if (sig !== catalogSigRef.current) {
+            catalogSigRef.current = sig;
+            setCatalog(dAll.items);
+          }
+        }
+      } catch (e) { /* 다음에 다시 올라올 때 또 시도한다 */ }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+
   // 학습 활동 추적 — 세션 시작(유입 경로 포함) + 탭별 체류시간
   // (학습 시간대·요일별 체류·지속율 분석의 원천 데이터, /api/track로 적재)
   useEffect(() => {
@@ -855,6 +897,8 @@ export default function ShortsPage() {
         // S1부터 순서대로 노출 (왕기초 원칙 — 신규 유저 진입점 고정)
         const items = sortClipsByLevel(data.items || []);
         setClips(items);
+        clipsLoadedAtRef.current = Date.now();
+        clipsSigRef.current = JSON.stringify(data.items || []);
 
         // 런처용 전체 목록 — 말하기 필터 없이 받는다(듣기 전용 포함).
         // 실패해도 런처만 비고 쇼츠는 그대로 돈다.
@@ -862,6 +906,7 @@ export default function ShortsPage() {
           const rAll = await fetch('/api/content/items?all=1');
           const dAll = await rAll.json();
           setCatalog(dAll.items || []);
+          catalogSigRef.current = JSON.stringify(dAll.items || []);
         } catch (e) { /* 런처만 비는 것으로 끝난다 */ }
 
         // 합격/시도 이력 로드 — 도장판·챌린지 문항 선정·진행 표시의 기준
