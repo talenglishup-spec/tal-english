@@ -377,6 +377,9 @@ export default function ShortsPage() {
   // 화면으로 보여주면 선수는 자기 발음이 틀린 줄 알고 같은 표현을 반복한다
   // (실측: 잡소리가 싱할라어로 받아적혀 user-clip-124를 6번 다시 말함).
   const [notHeard, setNotHeard] = useState<Record<string, boolean>>({});
+  // 틀렸을 때(또는 채점이 안 됐을 때) 표현 위에 띄우는 한 줄. 예전엔 ↻ 배지와
+  // 회색 단어뿐이라 "아무것도 안 뜬다"로 읽혔다(12/15 폰 테스트).
+  const [failNote, setFailNote] = useState<Record<string, string>>({});
   // clipId별 "이번 클립 스픽 완료" 여부 — 완료 후엔 pause_at 자동정지를 재발동하지 않는다
   const [spokenDone, setSpokenDone] = useState<Record<string, boolean>>({});
 
@@ -1578,6 +1581,7 @@ export default function ShortsPage() {
     setSeqResult(prev => ({ ...prev, [clipId]: null }));
     setWordFeedback(prev => { const n = { ...prev }; delete n[clipId]; return n; });
     setNotHeard(prev => { const n = { ...prev }; delete n[clipId]; return n; });
+    setFailNote(prev => { const n = { ...prev }; delete n[clipId]; return n; });
     replaceMyAudioUrl(null);
     setStage(clipId, 'armed');
   };
@@ -1763,6 +1767,11 @@ export default function ShortsPage() {
       // 응답에 heard가 없을 수도 있으므로 !== false로 본다.
       const heard = data.heard !== false;
       setNotHeard(prev => ({ ...prev, [clipId]: !heard }));
+      if (heard && !passed) {
+        const said = String(data.transcript || '').trim();
+        const shown = said.length > 40 ? said.slice(0, 40) + '…' : said;
+        setFailNote(prev => ({ ...prev, [clipId]: shown ? `이렇게 들렸어요: “${shown}”` : '조금 달랐어요 — 다시 말해볼까요?' }));
+      }
       // ① 단어별 색상 피드백 데이터 저장 (서버 wordDiff)
       // 안 들린 시도에는 단어 색을 쓰지 않는다 — 전부 회색이 되어 "다 틀렸다"로
       // 읽힌다. 안내 문구만 띄우고 표현은 중립색으로 둔다.
@@ -1821,6 +1830,7 @@ export default function ShortsPage() {
         tab: err?.name === 'AbortError' ? 'timeout' : String(err?.name || 'unknown'),
       });
       setSeqResult(prev => ({ ...prev, [clipId]: 'fail' }));
+      setFailNote(prev => ({ ...prev, [clipId]: '채점이 안 됐어요 — 다시 말해볼까요?' }));
     }
   };
 
@@ -2848,6 +2858,9 @@ export default function ShortsPage() {
                             <p className={styles.rvNotHeard}>
                               소리가 안 들렸어요 — 마이크에 가까이, 조금 더 크게 말해볼까요?
                             </p>
+                          )}
+                          {seqResult[sc.clip_id] === 'fail' && !notHeard[sc.clip_id] && failNote[sc.clip_id] && (
+                            <p className={styles.rvHeardAs}>{failNote[sc.clip_id]}</p>
                           )}
 
                           {/* ② 영어 표현 — 화면의 중심. 정확히 말한 단어는 초록색

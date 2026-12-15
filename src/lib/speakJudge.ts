@@ -15,8 +15,8 @@
  *  ③ STT 프롬프트에 정답 문구를 넣으면 무음 파일에서 정답을 그대로 지어내
  *     통과해버린다(검증: 무음 → "Man on!"). → 프롬프트는 정답 없는 일반 문장만
  *     쓰고, 무음에서 모델이 흔히 지어내는 문장은 발화 없음으로 본다.
- *  ④ (12/15) gpt-4o-transcribe를 세 번째 후보로 더했다. 무음 판정은 지어내지
- *     않는 두 모델에게만 맡긴다(judgeSpeech).
+ *  ④ (12/15) gpt-4o-transcribe를 세 번째 후보로 더했다. 무음 판정은 단어를
+ *     지어내지 않는 mini에게만 맡긴다(judgeSpeech).
  */
 
 export const PASS_RATIO = 0.6;
@@ -355,22 +355,25 @@ export function pickBestTranscript(target: string, candidates: string[]): Judgem
 export type SttTriple = { full: string | null; mini: string | null; whisper: string | null };
 
 /**
- * 판정 — 세 후보 중 가장 잘 맞는 것을 고르되, 무음 여부는 지어내지 않는
- * 두 모델(mini·whisper)로만 정한다. 그 둘이 모두 빈 값·노이즈면 full이 무슨
- * 말을 적었든 발화 없음이다. 그러지 않으면 무음에서 "shoot"이 적혀 정답이
- * "Shoot!"인 클립이 말 없이 통과된다.
+ * 판정 — 세 후보 중 가장 잘 맞는 것을 고르되, 무음 여부는 mini 하나로 정한다.
+ * mini가 빈 값·노이즈면 full·whisper가 무슨 말을 적었든 발화 없음이다.
  *
- * 2026-12-15 녹음 비교(화자 1명, 36개×2회): 평소 목소리 통과 37→43/54,
- * 무음·잡음 6/6 발화 없음 유지.
+ * 왜 mini인가 — 무음에서 세 모델이 내놓는 것(실측):
+ *  - full:    "shoot", "dribble", "goalkeeper", "forward" — 그럴듯한 축구 단어.
+ *             그대로 두면 정답이 "Shoot!"인 클립이 말 없이 통과된다.
+ *  - whisper: 녹음실에선 빈 값이었지만 폰에선 "Here we go", 긴 영어 문단,
+ *             "Learn English for free www.engvid.com"을 지어냈다(12/15 폰 테스트).
+ *  - mini:    빈 값이거나 프롬프트 되뇌기·외국 문자 — 전부 isNoiseTranscript가 잡는다.
+ *  그리고 실제로 말했을 때 mini가 빈 값·노이즈였던 적은 없다(체험단 65건 중
+ *  2건이 노이즈였는데 둘 다 무음 시도였다, 녹음 66건 중 0건).
  *
- * mini·whisper가 둘 다 실패하면 무음 여부를 알 수 없으므로 null — 라우트는
- * 채점 실패로 응답해 다시 말하게 한다.
+ * mini 호출이 실패했을 때만 whisper로 무음을 가린다. 둘 다 실패하면 무음
+ * 여부를 알 수 없으므로 null — 라우트는 채점 실패로 응답해 다시 말하게 한다.
  */
 export function judgeSpeech(target: string, stt: SttTriple): Judgement | null {
-  const guards = [stt.mini, stt.whisper].filter((t): t is string => t !== null);
-  if (guards.length === 0) return null;
-  const silent = guards.every(t => !t.trim() || isNoiseTranscript(t));
-  if (silent) return judgeTranscript(target, '');
+  const guard = stt.mini ?? stt.whisper;
+  if (guard === null) return null;
+  if (!guard.trim() || isNoiseTranscript(guard)) return judgeTranscript(target, '');
   // 동점이면 앞 후보를 남기므로 가장 정확한 full을 앞에 둔다
   const cands = [stt.full, stt.mini, stt.whisper].filter((t): t is string => t !== null);
   return pickBestTranscript(target, cands);

@@ -228,9 +228,26 @@ test('whisper만 빈 값이어도 mini가 말을 들었으면 발화로 본다',
   assert.ok(judgeSpeech('Man on!', { full: 'Man on.', mini: 'Man on.', whisper: '' })!.passed);
 });
 
+test('폰 무음: whisper까지 지어내도 mini가 빈 값이면 발화 없음(12/15 폰 테스트 실측)', () => {
+  const r1 = judgeSpeech('Shoot!', { full: 'forward', mini: '', whisper: 'Here we go' })!;
+  assert.equal(r1.passed, false);
+  assert.equal(r1.transcript, '');
+  const ramble = 'Hello. My name is Jacque H. Left foot. I am 7. You can call me Danny O filters.';
+  const r2 = judgeSpeech('Shoot!', { full: 'shoot', mini: '', whisper: ramble })!;
+  assert.equal(r2.passed, false);
+  assert.equal(r2.transcript, '');
+  // 정답에 걸리는 단어를 지어내도 마찬가지
+  assert.equal(judgeSpeech('Left foot!', { full: 'Left foot.', mini: '', whisper: ramble })!.transcript, '');
+});
+
+test('mini가 들었으면 whisper가 "Thank you"(무음 환각 목록)여도 발화로 본다', () => {
+  // 체험단 실제 기록: Take him! → mini "Take him." / whisper "Thank you." — 통과였다
+  assert.ok(judgeSpeech('Take him!', { full: 'Thank you.', mini: 'Take him.', whisper: 'Thank you.' })!.passed);
+});
+
 test('호출 실패: mini·whisper가 둘 다 실패하면 판정 불가(null)', () => {
   assert.equal(judgeSpeech('Shoot!', { full: 'shoot', mini: null, whisper: null }), null);
-  // 하나만 살아 있으면 그걸로 무음을 가린다
+  // mini가 실패하면 whisper로 무음을 가린다
   assert.equal(judgeSpeech('Shoot!', { full: 'shoot', mini: null, whisper: '' })!.passed, false);
   assert.ok(judgeSpeech('Hold!', { full: 'Hold.', mini: null, whisper: 'Orange' })!.passed);
   assert.ok(judgeSpeech('Hold!', { full: null, mini: 'Hold.', whisper: 'Orange' })!.passed);
