@@ -5,16 +5,19 @@
  * 그렇다고 일괄로 줄이면 선수가 긴 표현을 말하다 단어를 떠올리느라 멈칫할 때
  * ("Give me… the ball") 녹음이 잘려 오답이 된다.
  *
- * 그래서 "표현 길이만큼은 이미 말했는가"로 나눈다(2026-12-15).
- *  - 말한 구간(처음 소리 ~ 마지막 소리)이 표현 길이에 닿았으면 짧게(0.7초)
- *  - 아직 모자라면 지금처럼 1.2초 — 중간에 멈칫해도 기다려 준다
- * 표현 길이는 첫 단어 0.2초 + 이후 단어당 0.3초로 어림한다.
+ * 2026-12-16 수정: 처음엔 "말한 구간이 표현 길이(단어 수로 어림)에 닿았는가"로
+ * 나눴는데, 폰 테스트에서 "Take ⏸ him"이 잘렸다 — "Take"를 길게 외치면 그것만으로
+ * 2단어 길이에 닿는다. 소리 크기만으로는 "Take"(길게)와 "Take him"(빠르게)을
+ * 가를 수 없다. 그래서:
+ *  - 한 단어 표현("Hold!", "Press!")은 소리가 잡히면 짧게(0.7초) — 중간에 멈칫할
+ *    자리가 없다. 경기 94클립 중 27개, 1-10 스텝은 20개 중 13개가 한 단어다.
+ *  - 두 단어 이상은 예전 그대로 1.2초 — 멈칫해도 기다려 준다.
  */
 
 export const SILENCE_TAIL_LONG_MS = 1200;
 export const SILENCE_TAIL_SHORT_MS = 700;
-const FIRST_WORD_MS = 200;
-const NEXT_WORD_MS = 300;
+/** 이보다 짧은 소리는 잡음 한 번으로 보고 길게 기다린다 */
+const MIN_WORD_MS = 150;
 
 /** "(Line) Up!" → 2, "Don't rush it!" → 3 */
 export function phraseWordCount(target: string): number {
@@ -24,13 +27,9 @@ export function phraseWordCount(target: string): number {
     .filter(w => /[A-Za-z0-9]/.test(w)).length;
 }
 
-/** 이 표현을 다 말했다고 볼 만한 최소 발화 구간(ms) */
-export function expectedSpeechMs(target: string): number {
-  const words = Math.max(1, phraseWordCount(target));
-  return FIRST_WORD_MS + (words - 1) * NEXT_WORD_MS;
-}
-
 /** 지금까지 말한 구간(spokenMs)에서 몇 ms 조용하면 녹음을 끊을지 */
 export function silenceTailMs(target: string, spokenMs: number): number {
-  return spokenMs >= expectedSpeechMs(target) ? SILENCE_TAIL_SHORT_MS : SILENCE_TAIL_LONG_MS;
+  return phraseWordCount(target) === 1 && spokenMs >= MIN_WORD_MS
+    ? SILENCE_TAIL_SHORT_MS
+    : SILENCE_TAIL_LONG_MS;
 }

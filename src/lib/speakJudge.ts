@@ -162,8 +162,15 @@ function engClasses(raw: string): string[] {
     if (cls === 'r' && !(next && /[aeiou]/.test(next))) continue;
     dropped += cls;
   }
+  // 단어 중간의 h는 이어 말하면 사라진다 — "take him" → 테이킴, "give him" → 기빔.
+  // 첫소리 h(hold→홀드)는 남긴다.
+  const bases = [full, dropped];
+  for (const b of [full, dropped]) {
+    const noH = b.slice(0, 1) + b.slice(1).replace(/h/g, '');
+    if (noH !== b) bases.push(noH);
+  }
   const out = new Set<string>();
-  for (const base of [full, dropped]) {
+  for (const base of bases) {
     if (!base) continue;
     out.add(collapse(base));
     // 끝 자음을 받침형으로 바꾼 변이형
@@ -409,7 +416,11 @@ export function judgeSpeechEarly(
   // 걸려 오답이 3~4초까지 늘었다. 라우트가 빠른 두 후보가 온 뒤 일정 시간이
   // 지나면 giveUpWhisper로 다시 부른다 — 그때 아직 안 온 whisper는 실패로 본다.
   // 단, mini가 실패해 whisper가 무음 판정 기준이면 포기하지 않는다.
-  if (opts.giveUpWhisper && stt.whisper === undefined && typeof stt.mini === 'string' && stt.full !== undefined) {
+  // 빠른 둘 중 하나라도 한글로 적었으면(발음이 한국식에 가깝다) 포기하지 않는다 —
+  // 그때 영어로 받아 주는 건 whisper뿐이다. 실측(12/16): full "테이킴", mini
+  // "테이킹"인데 whisper가 2.2초에 "Take him."을 줬고, 상한에 0.24초 차로 잘렸다.
+  const anyHangul = HANGUL.test(stt.full || '') || HANGUL.test(stt.mini || '');
+  if (opts.giveUpWhisper && !anyHangul && stt.whisper === undefined && typeof stt.mini === 'string' && stt.full !== undefined) {
     stt = { ...stt, whisper: null };
   }
   const settled = stt.full !== undefined && stt.mini !== undefined && stt.whisper !== undefined;

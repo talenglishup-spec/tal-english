@@ -318,3 +318,17 @@ test('조기 판정: mini가 들었고 full이 합격이면 whisper를 기다리
   // 아무도 합격이 아니면 whisper를 기다린다
   assert.equal(judgeSpeechEarly('Over me!', { full: 'Oh, mommy.', mini: '어머니.', whisper: undefined }).done, false);
 });
+
+test('이어 말한 "테이킴"은 Take him! — 단어 중간 h는 사라져도 된다(12/16 폰)', () => {
+  assert.ok(judgeTranscript('Take him!', '테이킴').passed);
+  assert.equal(judgeTranscript('Take him!', '테이킹').passed, false); // ㅁ이 ㅇ이면 다른 말
+  assert.equal(judgeTranscript('Hold!', '올드').passed, false);      // 첫소리 h는 빠지면 안 된다
+});
+
+test('whisper 대기 상한: 빠른 둘이 한글이면 whisper를 끝까지 기다린다', () => {
+  const st: SttPartial = { full: '테이킨', mini: '테이킹', whisper: undefined };
+  assert.equal(judgeSpeechEarly('Take him!', st, { giveUpWhisper: true }).done, false);
+  st.whisper = 'Take him.';
+  const d = judgeSpeechEarly('Take him!', st, { giveUpWhisper: true });
+  assert.ok(d.done && d.result?.passed);
+});

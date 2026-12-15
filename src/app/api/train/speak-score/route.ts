@@ -126,7 +126,8 @@ export async function POST(req: NextRequest) {
     // whisper 대기 상한 — full·mini가 다 왔는데 판정이 안 났으면(둘 다 오답)
     // whisper는 WHISPER_GRACE_MS만 더 기다린다. 서울 서버에선 whisper가 중앙값
     // ~2초라 오답이 3~4초까지 늘었다(12/15 폰 실측). whisper만 맞혀 주는 경우는
-    // 드물다(12/15 녹음 72건 중 1건).
+    // 드물다(12/15 녹음 72건 중 1건). 단 빠른 둘이 한글로 적었으면 상한을 두지
+    // 않는다 — 그 경우가 바로 whisper가 맞혀 주는 경우다(judgeSpeechEarly).
     const WHISPER_GRACE_MS = 800;
     let graceTimer: ReturnType<typeof setTimeout> | null = null;
     let giveUpWhisper = false;
