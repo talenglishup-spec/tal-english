@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   fuzzyEq, judgeTranscript, pickBestTranscript, isNoiseTranscript, STT_PROMPT,
-  WHISPER_PROMPT, judgeSpeech,
+  WHISPER_PROMPT, judgeSpeech, judgeSpeechEarly, type SttTriple, type SttPartial,
 } from '../src/lib/speakJudge.ts';
 
 // ── 짧은 단어: 모음 차이는 허용, 자음 차이는 탈락 ──────────────
@@ -251,4 +251,59 @@ test('호출 실패: mini·whisper가 둘 다 실패하면 판정 불가(null)',
   assert.equal(judgeSpeech('Shoot!', { full: 'shoot', mini: null, whisper: '' })!.passed, false);
   assert.ok(judgeSpeech('Hold!', { full: 'Hold.', mini: null, whisper: 'Orange' })!.passed);
   assert.ok(judgeSpeech('Hold!', { full: null, mini: 'Hold.', whisper: 'Orange' })!.passed);
+});
+
+// ── 조기 판정 — 어떤 순서로 도착해도 끝까지 기다린 결과와 같아야 한다 ──
+const EARLY_CASES: [string, SttTriple][] = [
+  ['Hold!', { full: 'Hold.', mini: 'Point.', whisper: 'Orange' }],
+  ['Double!', { full: 'The bird.', mini: '더블', whisper: 'THE BIRD' }],
+  ['Over me!', { full: 'Oh, mommy.', mini: '어머니.', whisper: 'Over me.' }],   // whisper만 합격
+  ['Drop!', { full: 'trap', mini: 'Trap.', whisper: 'Scrap.' }],               // 전원 탈락
+  ['Shoot!', { full: 'shoot', mini: '', whisper: 'Here we go' }],              // 폰 무음
+  ['Pass!', { full: 'pass', mini: '', whisper: 'English English English' }],   // 폰 무음
+  ['Shoot!', { full: 'shoot', mini: STT_PROMPT, whisper: '' }],                // 녹음 무음
+  ['Take him!', { full: 'Thank you.', mini: 'Take him.', whisper: 'Thank you.' }],
+  ['Hold!', { full: 'Hold.', mini: null, whisper: 'Orange' }],                 // mini 실패
+  ['Shoot!', { full: 'shoot', mini: null, whisper: '' }],                      // mini 실패 + 무음
+  ['Shoot!', { full: 'shoot', mini: null, whisper: null }],                    // 판정 불가
+];
+const KEYS = ['full', 'mini', 'whisper'] as const;
+const PERMS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+
+test('조기 판정은 도착 순서와 무관하게 끝까지 기다린 판정과 같다', () => {
+  for (const [target, stt] of EARLY_CASES) {
+    const full = judgeSpeech(target, stt);
+    for (const perm of PERMS) {
+      const partial: SttPartial = { full: undefined, mini: undefined, whisper: undefined };
+      let decided: ReturnType<typeof judgeSpeechEarly> = { done: false };
+      for (const i of perm) {
+        partial[KEYS[i]] = stt[KEYS[i]];
+        decided = judgeSpeechEarly(target, partial);
+        if (decided.done) break;
+      }
+      assert.ok(decided.done, `${target} ${perm}`);
+      const r = decided.result;
+      if (full === null) { assert.equal(r, null); continue; }
+      assert.ok(r, `${target} ${perm}`);
+      assert.equal(r.passed, full.passed, `${target} ${perm}`);
+      assert.equal(r.transcript.trim().length > 0, full.transcript.trim().length > 0, `${target} ${perm}`);
+    }
+  }
+});
+
+test('조기 판정: mini가 오기 전엔 full의 합격을 믿지 않는다', () => {
+  assert.equal(judgeSpeechEarly('Shoot!', { full: 'shoot', mini: undefined, whisper: undefined }).done, false);
+  assert.equal(judgeSpeechEarly('Shoot!', { full: 'shoot', mini: undefined, whisper: 'Here we go' }).done, false);
+});
+
+test('조기 판정: mini가 빈 값이면 다른 둘을 기다리지 않고 바로 "안 들림"', () => {
+  const d = judgeSpeechEarly('Hold!', { full: undefined, mini: '', whisper: undefined });
+  assert.ok(d.done && d.result && d.result.transcript === '' && !d.result.passed);
+});
+
+test('조기 판정: mini가 들었고 full이 합격이면 whisper를 기다리지 않는다', () => {
+  const d = judgeSpeechEarly('Hold!', { full: 'Hold.', mini: 'Point.', whisper: undefined });
+  assert.ok(d.done && d.result?.passed);
+  // 아무도 합격이 아니면 whisper를 기다린다
+  assert.equal(judgeSpeechEarly('Over me!', { full: 'Oh, mommy.', mini: '어머니.', whisper: undefined }).done, false);
 });

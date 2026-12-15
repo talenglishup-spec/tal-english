@@ -1,8 +1,10 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { createClient } from '@/utils/supabaseServer';
 import { getClipItems } from '@/lib/sheets';
 import { OpenAI } from 'openai';
-import { levenshtein, judgeSpeech, STT_PROMPT, WHISPER_PROMPT, type SttTriple } from '@/lib/speakJudge';
+import {
+  levenshtein, judgeSpeechEarly, STT_PROMPT, WHISPER_PROMPT, type Judgement, type SttPartial,
+} from '@/lib/speakJudge';
 
 function getSimilarityScore(s1: string, s2: string): number {
   const clean = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
@@ -16,6 +18,9 @@ function getSimilarityScore(s1: string, s2: string): number {
 }
 
 // 판정 로직(normWord·fuzzyEq·wordDiff·기능어·합격 비율)은 lib/speakJudge.ts로 옮겼다 — 테스트하려고.
+
+// 조기 응답 뒤 after()가 늦은 STT(최대 8초)와 기록 저장을 마칠 시간
+export const maxDuration = 30;
 
 export async function POST(req: NextRequest) {
   try {
@@ -40,58 +45,62 @@ export async function POST(req: NextRequest) {
     // 지연 단축: STT(가장 긴 작업)를 먼저 시작해 두고, 시트 조회와 세션
     // 확인(각각 네트워크 왕복)을 그 시간에 병렬로 흡수한다. 이전에는 넷이
     // 직렬이라 시트 캐시 미스 시 채점 응답이 수 초까지 늘어졌다.
-    const sttPromise = (async () => {
-      const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-      const buffer = Buffer.from(await audio.arrayBuffer());
-      // 업로드된 파일의 실제 포맷을 그대로 넘긴다. 예전에는 webm으로 고정해
-      // 두어, iOS가 보낸 mp4 데이터에 webm 딱지가 붙어 STT가 해독하지
-      // 못했다(아이폰에서 말하기가 전혀 통과되지 않던 원인).
-      const uploadedName = typeof (audio as any).name === 'string' ? (audio as any).name : '';
-      const uploadedType = audio.type || '';
-      const EXT_BY_TYPE: Record<string, string> = {
-        'audio/webm': 'webm', 'audio/ogg': 'ogg',
-        'audio/mp4': 'mp4', 'audio/m4a': 'm4a', 'audio/aac': 'aac',
-        'audio/mpeg': 'mp3', 'audio/wav': 'wav',
-      };
-      const baseType = uploadedType.split(';')[0].trim();
-      const ext =
-        (uploadedName.match(/\.([A-Za-z0-9]{2,4})$/)?.[1] || '').toLowerCase()
-        || EXT_BY_TYPE[baseType]
-        || 'webm';
-      const mkFile = () => OpenAI.toFile(buffer, `speech.${ext}`, { type: baseType || 'audio/webm' });
-      // 세 모델을 병렬로 돌려 목표와 가장 잘 맞는 쪽을 쓴다(judgeSpeech).
-      //  - gpt-4o-transcribe: 영어 발음 인식이 가장 정확(12/15 녹음 비교
-      //    37→43/54). 단 무음에서 축구 단어를 지어내 무음 판정엔 안 쓴다.
-      //  - gpt-4o-mini-transcribe: 한국식 발음은 language:'en'이어도 한글로
-      //    받아적는다(실측: "Man on" → "맨언") — 이게 krEq로 통과되는 경로다.
-      //  - whisper-1 + language:'en': 한글로 절대 안 쓰고, 무음엔 빈 값을 준다.
-      // 프롬프트에 정답 문구를 넣지 않는다 — 넣으면 무음에서 정답을 지어내
-      // 통과해버린다(실측: 무음 파일 → "Man on!").
-      // 클라이언트가 12초에 끊으므로 각 호출은 재시도 없이 8초로 제한한다.
-      // 가장 느린 건 whisper-1(중앙값 1.4초)이라 하나를 더해도 응답은 그대로다.
-      const opts = { timeout: 8000, maxRetries: 0 };
-      const run = async (model: string, prompt: string) =>
-        (await openai.audio.transcriptions.create(
-          { file: await mkFile(), model, language: 'en', prompt }, opts)).text || '';
-      const settled = await Promise.allSettled([
-        run('gpt-4o-transcribe', STT_PROMPT),
-        run('gpt-4o-mini-transcribe', STT_PROMPT),
-        run('whisper-1', WHISPER_PROMPT),
-      ]);
-      const val = (r: PromiseSettledResult<string>) => (r.status === 'fulfilled' ? r.value : null);
-      const stt: SttTriple = { full: val(settled[0]), mini: val(settled[1]), whisper: val(settled[2]) };
-      // 무음 판정을 맡는 mini·whisper가 둘 다 실패하면 채점할 수 없다
-      if (stt.mini === null && stt.whisper === null) {
-        throw (settled.find(r => r.status === 'rejected') as PromiseRejectedResult).reason;
-      }
-      return stt;
-    })();
+    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    const bufferPromise = audio.arrayBuffer().then(b => Buffer.from(b));
+    // 업로드된 파일의 실제 포맷을 그대로 넘긴다. 예전에는 webm으로 고정해
+    // 두어, iOS가 보낸 mp4 데이터에 webm 딱지가 붙어 STT가 해독하지
+    // 못했다(아이폰에서 말하기가 전혀 통과되지 않던 원인).
+    const uploadedName = typeof (audio as any).name === 'string' ? (audio as any).name : '';
+    const uploadedType = audio.type || '';
+    const EXT_BY_TYPE: Record<string, string> = {
+      'audio/webm': 'webm', 'audio/ogg': 'ogg',
+      'audio/mp4': 'mp4', 'audio/m4a': 'm4a', 'audio/aac': 'aac',
+      'audio/mpeg': 'mp3', 'audio/wav': 'wav',
+    };
+    const baseType = uploadedType.split(';')[0].trim();
+    const ext =
+      (uploadedName.match(/\.([A-Za-z0-9]{2,4})$/)?.[1] || '').toLowerCase()
+      || EXT_BY_TYPE[baseType]
+      || 'webm';
+    // 세 모델을 병렬로 돌려 목표와 가장 잘 맞는 쪽을 쓴다(judgeSpeech).
+    //  - gpt-4o-transcribe: 영어 발음 인식이 가장 정확(12/15 녹음 비교
+    //    37→43/54). 단 무음에서 축구 단어를 지어내 무음 판정엔 안 쓴다.
+    //  - gpt-4o-mini-transcribe: 한국식 발음은 language:'en'이어도 한글로
+    //    받아적는다(실측: "Man on" → "맨언") — 이게 krEq로 통과되는 경로다.
+    //  - whisper-1 + language:'en': 한글로 절대 안 쓴다. mini가 엉뚱하게 적은
+    //    걸 맞혀 통과시킨 경우가 체험단에서 7건("어머니" ← Over me).
+    // 프롬프트에 정답 문구를 넣지 않는다 — 넣으면 무음에서 정답을 지어내
+    // 통과해버린다(실측: 무음 파일 → "Man on!").
+    // 클라이언트가 12초에 끊으므로 각 호출은 재시도 없이 8초로 제한한다.
+    const opts = { timeout: 8000, maxRetries: 0 };
+    const run = async (model: string, prompt: string) => {
+      const file = await OpenAI.toFile(await bufferPromise, `speech.${ext}`, { type: baseType || 'audio/webm' });
+      return (await openai.audio.transcriptions.create({ file, model, language: 'en', prompt }, opts)).text || '';
+    };
+    // 도착하는 대로 채워 넣는다 — undefined는 아직, null은 실패.
+    // 판정은 조기 판정(judgeSpeechEarly)으로, 결과가 확정되는 순간 응답한다.
+    // 가장 느린 whisper-1(중앙값 1.4초)을 매번 기다리지 않는다.
+    const stt: SttPartial = { full: undefined, mini: undefined, whisper: undefined };
+    let sttError: unknown = null;
+    let onArrive: (() => void) | null = null;
+    const track = (key: keyof SttPartial, p: Promise<string>) =>
+      p.then(
+        t => { stt[key] = t; onArrive?.(); },
+        e => { stt[key] = null; sttError ??= e; onArrive?.(); },
+      );
+    const allStt = Promise.all([
+      track('full', run('gpt-4o-transcribe', STT_PROMPT)),
+      track('mini', run('gpt-4o-mini-transcribe', STT_PROMPT)),
+      track('whisper', run('whisper-1', WHISPER_PROMPT)),
+    ]);
     const clipsPromise = getClipItems();
     const authPromise = (async () => {
       const supabase = await createClient();
       const { data: { user } } = await supabase.auth.getUser();
       return { supabase, user };
     })();
+    // 응답 전에 끝나지 않아도 after()에서 기다리므로 처리되지 않은 거부로 남지 않게
+    authPromise.catch(() => {});
 
     // 정답 문구는 클라이언트가 보낸 값을 신뢰하지 않고 clip_id로 서버에서
     // 직접 조회한다. 클라이언트가 target_phrase를 임의로 조작해 채점을
@@ -103,35 +112,55 @@ export async function POST(req: NextRequest) {
     }
     const target_phrase = clip.target_phrase;
 
-    let stt: SttTriple;
-    try {
-      stt = await sttPromise;
-    } catch (sttErr: any) {
+    // 판정: 점수 숫자가 아니라 "표현을 맞게 말했는가" — 내용어의 PASS_RATIO
+    // 이상이 순서대로 인식되면 합격(쇼츠·챌린지·재도전 공통 단일 기준).
+    // 모든 호출이 8초 안에 끝나거나 실패하므로 이 대기는 반드시 끝난다.
+    const best = await new Promise<Judgement | null>(resolve => {
+      const check = () => {
+        const d = judgeSpeechEarly(target_phrase, stt);
+        if (d.done) { onArrive = null; resolve(d.result); }
+      };
+      onArrive = check;
+      check();
+    });
+    if (!best) {
       // STT 호출 실패를 자동 합격으로 처리하면 오디오를 일부러 깨뜨려
       // 채점을 우회할 수 있으므로, 실패는 실패로 응답한다(채점 실패를
       // 그대로 fail 처리하지 않고 클라이언트가 재시도하도록 에러를 반환).
-      console.error('[speak-score] STT failed:', sttErr);
+      // 무음 판정을 맡는 mini·whisper가 둘 다 실패한 경우다.
+      console.error('[speak-score] STT failed:', sttError);
       return NextResponse.json({ error: 'stt_failed' }, { status: 502 });
     }
-
-    // 판정: 점수 숫자가 아니라 "표현을 맞게 말했는가" — 내용어의 PASS_RATIO
-    // 이상이 순서대로 인식되면 합격(쇼츠·챌린지·재도전 공통 단일 기준).
-    const best = judgeSpeech(target_phrase, stt);
-    if (!best) return NextResponse.json({ error: 'stt_failed' }, { status: 502 }); // sttPromise가 이미 막지만 타입상
     const { words, passed } = best;
-    const sttLine = [stt.full, stt.mini, stt.whisper].map(c => (c === null ? '(실패)' : c || '(빈값)')).join(' | ');
     // 기록엔 채택된 받아쓰기를 남긴다. 무음으로 판정돼 비었으면 빈 값 그대로 —
     // 원문으로 되돌리면 프롬프트 되뇌기("The audio is a short…")가 분석용
     // stt_text에 섞인다(실측).
     const transcript = best.transcript;
-    console.log(`[STT] ${sttLine} → ${passed ? 'PASS' : 'FAIL'} | Target: "${target_phrase}"`);
-
     const score = getSimilarityScore(transcript, target_phrase); // 로그/분석용으로만 유지
+    const decidedAt = { full: stt.full !== undefined, mini: stt.mini !== undefined, whisper: stt.whisper !== undefined };
 
-    // RLS Rerouting using @supabase/ssr Server Client (STT와 병렬로 이미 조회됨)
-    const { supabase, user } = await authPromise;
+    // 기록은 응답을 보낸 뒤에 한다 — 서버(미국)와 DB(아시아) 사이 왕복이라
+    // 저장 두 건이 응답을 수백 ms 붙잡고 있었다. after()는 응답 후에도
+    // 함수가 이 작업을 마칠 때까지 살아 있게 한다.
+    after(async () => {
+      // 진단 기록에는 세 후보를 모두 남기려고, 조기 응답했더라도 나머지를 기다린다
+      await allStt;
+      const sttLine = (['full', 'mini', 'whisper'] as const)
+        .map(k => {
+          const c = stt[k];
+          const v = c === null || c === undefined ? '(실패)' : c || '(빈값)';
+          return decidedAt[k] ? v : `${v}*`; // * = 응답 뒤에 도착(판정에 안 쓰임)
+        })
+        .join(' | ');
+      console.log(`[STT] ${sttLine} → ${passed ? 'PASS' : 'FAIL'} | Target: "${target_phrase}"`);
 
-    if (user) {
+      let auth: Awaited<typeof authPromise>;
+      try { auth = await authPromise; } catch (e) { console.error('[speak-score] auth failed:', e); return; }
+      const { supabase, user } = auth;
+      if (!user) {
+        console.warn('[speak-score API] Anonymous session, DB write skipped.');
+        return;
+      }
       const baseRow = {
         player_id: user.id,
         clip_id,
@@ -152,13 +181,12 @@ export async function POST(req: NextRequest) {
         console.error('[speak-score DB Log Error]:', dbError.message);
       }
 
-      // ── 진단(한시적) — 받아쓰기 두 후보를 따로 남긴다 ──────────────
-      // stt_text에는 "채택된 하나"만 들어가서, 한글 받아쓰기("턴" ←Turn!)가
-      // 나왔을 때 원인을 가릴 수 없다. 두 가지가 섞여 있기 때문이다.
-      //   ① whisper-1도 한글을 쓴다            → 판정 쪽을 손봐야 한다
-      //   ② whisper-1 호출이 실패해 한 개만 온다 → 호출 쪽을 손봐야 한다
-      // 12/15부터 후보가 셋이다 — "3: full | mini | whisper" 순서, 실패는 (실패).
-      // 앞의 "3:"으로 예전 두 후보 기록("2: mini | whisper")과 구분한다.
+      // ── 진단(한시적) — 받아쓰기 세 후보를 따로 남긴다 ──────────────
+      // stt_text에는 "채택된 하나"만 들어가서 어느 모델이 무엇을 들었는지
+      // 가릴 수 없다. "3: full | mini | whisper" 순서, 실패는 (실패),
+      // 응답 뒤에 도착해 판정에 안 쓰인 후보는 끝에 * — 조기 응답이 결과를
+      // 바꾸지 않는지 실데이터로 확인하는 용도다.
+      // 예전 두 후보 기록("2: mini | whisper")과는 앞 숫자로 구분한다.
       // 원인이 가려지면 이 블록은 지운다.
       try {
         await supabase.from('activity_log').insert({
@@ -168,9 +196,7 @@ export async function POST(req: NextRequest) {
           source: clip_id,
         });
       } catch (e) { /* 진단용이라 실패해도 채점에 영향 없음 */ }
-    } else {
-      console.warn('[speak-score API] Anonymous session, DB write skipped.');
-    }
+    });
 
     // heard=false면 "발음이 틀렸다"가 아니라 "소리가 안 잡혔다"다 — 화면이
     // 둘을 구분해 안내해야 한다. 노이즈 판정(isNoiseTranscript)이나 빈

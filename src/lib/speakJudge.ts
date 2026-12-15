@@ -375,6 +375,44 @@ export function judgeSpeech(target: string, stt: SttTriple): Judgement | null {
   if (guard === null) return null;
   if (!guard.trim() || isNoiseTranscript(guard)) return judgeTranscript(target, '');
   // 동점이면 앞 후보를 남기므로 가장 정확한 full을 앞에 둔다
+  return pickBest3(target, stt);
+}
+
+function pickBest3(target: string, stt: SttTriple): Judgement {
   const cands = [stt.full, stt.mini, stt.whisper].filter((t): t is string => t !== null);
   return pickBestTranscript(target, cands);
+}
+
+/** 도착 중인 받아쓰기 — undefined는 아직 안 옴, null은 호출 실패 */
+export type SttPartial = { [K in keyof SttTriple]: string | null | undefined };
+
+export type EarlyDecision = { done: false } | { done: true; result: Judgement | null };
+
+/**
+ * 조기 판정 — 받아쓰기가 하나 올 때마다 불러, 더 기다려도 결과가 바뀌지
+ * 않으면 바로 끝낸다. 가장 느린 whisper-1(중앙값 1.4초)을 매번 기다리지
+ * 않으려고 만들었다(12/15 녹음 72건 시뮬레이션: 인식 대기 1.4초 → 0.57초).
+ *
+ * 결과는 judgeSpeech를 끝까지 기다린 것과 항상 같다(합격·발화 여부 기준):
+ *  - 무음 여부는 mini(실패 시 whisper) 하나로 정해지므로, 그것만 오면 확정.
+ *  - 발화가 있으면 판정은 후보들 중 최고 비율이다. 이미 온 후보가 합격이면
+ *    늦게 오는 후보가 그 합격을 취소할 수 없다 — 바로 합격으로 끝낸다.
+ *  - 아직 아무도 합격이 아니면, 늦게 오는 후보가 합격시킬 수 있으므로 전부 기다린다.
+ * 화면에 보일 받아쓰기는 그 시점까지 온 후보 중에서 고른다.
+ */
+export function judgeSpeechEarly(target: string, stt: SttPartial): EarlyDecision {
+  const settled = stt.full !== undefined && stt.mini !== undefined && stt.whisper !== undefined;
+  if (settled) return { done: true, result: judgeSpeech(target, stt as SttTriple) };
+
+  // 무음 판정 기준이 아직 안 왔으면 합격도 확정할 수 없다(full의 지어낸 말일 수 있다)
+  const guard = stt.mini === null ? stt.whisper : stt.mini;
+  if (guard === undefined) return { done: false };
+  if (guard === null) return { done: true, result: null }; // mini·whisper 둘 다 실패
+  if (!guard.trim() || isNoiseTranscript(guard)) return { done: true, result: judgeTranscript(target, '') };
+
+  const arrived: SttTriple = {
+    full: stt.full ?? null, mini: stt.mini ?? null, whisper: stt.whisper ?? null,
+  };
+  const best = pickBest3(target, arrived);
+  return best.passed ? { done: true, result: best } : { done: false };
 }
