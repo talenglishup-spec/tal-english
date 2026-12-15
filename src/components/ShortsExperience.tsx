@@ -388,6 +388,12 @@ export default function ShortsPage() {
   // 선수가 매 세션 다시 눌러야 해서, 실제로 쓰이는지조차 알 수 없었다.
   const [handsFree, setHandsFree] = useState<boolean>(false);
   const handsFreeRef = useRef(false);
+  // 핸즈프리 자동 넘김 예약 — 채점 화면을 한 번이라도 누르면 취소한다.
+  // 예전엔 통과 1.5초 뒤 무조건 넘어가서 "내 발음"을 누를 틈이 없었다(12/15).
+  const autoNextTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelAutoNext = () => {
+    if (autoNextTimerRef.current) { clearTimeout(autoNextTimerRef.current); autoNextTimerRef.current = null; }
+  };
   useEffect(() => { handsFreeRef.current = handsFree; }, [handsFree]);
   useEffect(() => {
     try { setHandsFree(localStorage.getItem(HANDS_FREE_KEY) === '1'); } catch (e) {}
@@ -1588,6 +1594,7 @@ export default function ShortsPage() {
 
   // 리뷰 → "다시하기": 결과/녹음을 버리고 다시 말하기 대기 단계로
   const retrySpeak = (clipId: string) => {
+    cancelAutoNext();
     if (myAudioElRef.current) { try { myAudioElRef.current.pause(); } catch (e) {} myAudioElRef.current = null; }
     if (modelAudioRef.current) { try { modelAudioRef.current.pause(); } catch (e) {} modelAudioRef.current = null; }
     if (modelWatchRef.current) { clearInterval(modelWatchRef.current); modelWatchRef.current = null; }
@@ -1816,15 +1823,18 @@ export default function ShortsPage() {
           }
         }
 
-        // ⑦ 핸즈프리: 합격 시 잠시 후 자동으로 다음 클립으로 이동
-        // (결과 확인에 충분한 최소 시간만 두고 빠르게 전환)
+        // ⑦ 핸즈프리: 합격 시 잠시 후 자동으로 다음 클립으로 이동.
+        // 그 사이 채점 화면을 누르면(내 발음·모범 발음 등) 취소되고, 넘어가기를
+        // 누를 때까지 기다린다(cancelAutoNext). 누를 틈을 주려고 1.5→3초.
         if (handsFreeRef.current) {
-          setTimeout(() => {
+          cancelAutoNext();
+          autoNextTimerRef.current = setTimeout(() => {
+            autoNextTimerRef.current = null;
             if (speakStageRef.current[clipId] === 'review') {
               finishSpeak(clipId);
               goNextClip(clipId);
             }
-          }, 1500);
+          }, 3000);
         }
       }
     } catch (err: any) {
@@ -2155,6 +2165,7 @@ export default function ShortsPage() {
 
   // 5) "넘어가기" — 스픽 종료 후 쇼츠 모드로 복귀 (3회차 감속 루프 재개)
   const finishSpeak = (clipId: string) => {
+    cancelAutoNext();
     resetSpeakArtifacts(clipId);
 
     spokenDoneRef.current = { ...spokenDoneRef.current, [clipId]: true };
@@ -2790,7 +2801,12 @@ export default function ShortsPage() {
                 const sc = feedClips.find((c: any) => c.clip_id === activePresetId);
                 if (!sc || !speakStage[sc.clip_id]) return null;
                 return (
-                  <div className={`${styles.speakStageOverlay} ${styles.overlayBlurActive}`}>
+                  <div
+                    className={`${styles.speakStageOverlay} ${styles.overlayBlurActive}`}
+                    // 채점 화면 어디든 누르면 핸즈프리 자동 넘김을 멈춘다 — 버튼 밖을
+                    // 눌러도 "잠깐 볼게"라는 뜻이다. 캡처 단계라 버튼 동작은 그대로.
+                    onPointerDownCapture={cancelAutoNext}
+                  >
                     <div className={styles.lockContent}>
 
                       {/* ARMED: pause_at 자동 정지 → 원형 Speak 버튼 대기 */}
