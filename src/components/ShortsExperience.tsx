@@ -17,6 +17,7 @@ import { STAFF_EMAILS } from '@/lib/staff';
 import { splitCaption, captionText } from '@/lib/caption';
 import { pickFromPools } from '@/lib/clipLookup';
 import { feedRenderCount } from '@/lib/feedWindow';
+import { silenceTailMs } from '@/lib/vadTail';
 import { orderClips, parseShuffleMode, shuffleModeLabel, type ShuffleMode } from '@/lib/clipShuffle';
 import { sortClipsByLevel, getCurrentLevel, clipsOfLevel, getLevels, isLevelCleared, levelLabel, expressionsOfLevel, levelProgress, getUnlockedLevels, expressionKeyOf, passedExpressionKeysByLevel, isExpressionPassedInItsLevel, isExpressionPassed } from '@/lib/levels';
 import { initSessionTracking, trackTabEnter, trackClipView, trackEvent } from '@/lib/track';
@@ -102,7 +103,7 @@ type SpeakStage = 'armed' | 'recording' | 'review';
 // 선수들이 "채점이 안 된다"고 느꼈다(체험단 1일차: 마이크 21 → 녹음완료 11).
 const REC_MAX_SEC = 8;        // 안전 상한 — 시끄러운 곳에서 무음 감지가 못 끊을 때
 const REC_MIN_MS = 1500;      // 최소 녹음 — 누르자마자 끊기는 것 방지
-const REC_SILENCE_MS = 1200;  // 말이 끝나고 이만큼 조용하면 종료
+// 말이 끝난 뒤 몇 ms 조용하면 끊을지는 표현 길이에 맞춰 정한다(lib/vadTail).
 
 // ⑥ 연속 학습: 오늘의 스픽 훈련 목표 시청 시간(초)
 const DAILY_GOAL_SEC = 120;
@@ -1689,7 +1690,9 @@ export default function ShortsPage() {
         const startedAt = Date.now();
         let floorSum = 0, floorN = 0;   // 주변 소음 바닥
         let spoke = false;              // 발화가 한 번이라도 잡혔는가
+        let firstLoudAt = 0;            // 처음 소리가 잡힌 시각 — 말한 구간 계산용
         let lastLoudAt = 0;
+        const targetPhrase = String(findClip(clipId)?.target_phrase || '');
 
         const timer = setInterval(() => {
           analyser.getFloatTimeDomainData(buf);
@@ -1702,10 +1705,14 @@ export default function ShortsPage() {
           const floor = floorN ? floorSum / floorN : 0.005;
           const threshold = Math.max(floor * 3, 0.015);
 
-          if (rms > threshold) { spoke = true; lastLoudAt = Date.now(); return; }
+          if (rms > threshold) {
+            if (!spoke) firstLoudAt = Date.now();
+            spoke = true; lastLoudAt = Date.now(); return;
+          }
           if (!spoke) return;                 // 아직 말을 시작도 안 했다
           if (age < REC_MIN_MS) return;       // 최소 녹음 시간은 보장
-          if (Date.now() - lastLoudAt >= REC_SILENCE_MS) {
+          // 표현 길이만큼 이미 말했으면 0.7초, 아직이면(멈칫) 1.2초 기다린다
+          if (Date.now() - lastLoudAt >= silenceTailMs(targetPhrase, lastLoudAt - firstLoudAt)) {
             stopVad();
             if (recorder.state !== 'inactive') recorder.stop();
           }
@@ -1979,8 +1986,28 @@ export default function ShortsPage() {
     // 레벨 게이트를 끄면 1주차 측정의 기준이 사라진다.
     if (key === 'pitch') {
       setGroupFeed(null);
+      // 지금 학습 중인 스텝에서 시작한다(12/15) — 앞 스텝을 보러 갔다 왔거나
+      // 스텝을 깼는데 "다음 스텝"을 안 누른 채 나갔어도, 들어올 때는 진행 중인
+      // 스텝으로 맞춘다. 그 스텝에서 아직 통과 못 한 첫 표현부터, 다 통과했으면
+      // 스텝의 첫 클립부터. 운영 계정(전체 피드)도 같은 클립으로 맞춘다.
+      const lv = getCurrentLevel(clips, passedClips);
+      const stepClips = lv ? clipsOfLevel(clips, lv) : [];
+      const start =
+        stepClips.find((c: any) => !isExpressionPassedInItsLevel(passedExprRef.current, c))
+        || stepClips[0];
+      if (lv) setViewingLevel(lv);
+      setCategoryFilter('');
+      setCelebrateLevel(null);
       activeTabRef.current = 'shorts';
       setActiveTab('shorts');
+      if (start) {
+        activePresetIdRef.current = start.clip_id; // feedClips 교체 effect의 리셋 방지
+        setActivePresetId(start.clip_id);
+        setTimeout(() => {
+          activateClip(start.clip_id);
+          scrollToPreset(start.clip_id);
+        }, 120);
+      }
       return;
     }
 
