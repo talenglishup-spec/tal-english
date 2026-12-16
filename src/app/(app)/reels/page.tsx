@@ -299,7 +299,9 @@ export default function ReelsPage() {
           {i === 0 && !ended && <div className={styles.swipe}>위로 밀면 다음 영상 ↑</div>}
 
           {i === active && ended && (
-            <div className={styles.panel} onClick={stop}>
+            <>
+            {/* 🎤 + 결과는 영상에 새겨진 "따라 말해 보세요" 바로 위에 둔다 */}
+            <div className={styles.speakBox} onClick={stop}>
               {stage === 'result' && result && (
                 'error' in result ? (
                   <p className={styles.resultBad}>채점이 안 됐어요. 다시 해 주세요.</p>
@@ -329,14 +331,15 @@ export default function ReelsPage() {
               <span className={styles.micLabel}>
                 {stage === 'result' ? '다시 말하기' : stage === 'recording' ? '' : stage === 'idle' ? 'Speak' : ''}
               </span>
+            </div>
 
-              <div className={styles.panelRow}>
+            <div className={styles.panelRow} onClick={stop}>
                 <button type="button" className={styles.ghost} onClick={replay}>↺ 다시 보기</button>
                 <button type="button" className={styles.ghost} onClick={goNext}>
                   {active + 1 < AI_REELS.length ? '다음 영상 ↓' : '처음으로 ↑'}
                 </button>
-              </div>
             </div>
+            </>
           )}
         </div>
       ))}

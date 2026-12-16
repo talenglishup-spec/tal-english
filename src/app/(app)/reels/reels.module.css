@@ -137,16 +137,20 @@
 }
 
 /* ── 영상 끝 Speak 패널 ─────────────────────────────────────
-   영상 마지막 멈춤 화면(표현·뜻이 화면 가운데에 새겨져 있음) 아래쪽에 띄운다. */
-.panel {
+   🎤와 결과는 영상에 새겨진 "따라 말해 보세요"(영상 높이의 36.5% 지점) 바로
+   위에 둔다. 영상은 contain이라 실제 영상 높이 H = min(100dvh, 가로×16/9),
+   위쪽 여백 = (100dvh − H)/2. 상자 아래 끝을 영상 높이의 34% 지점에 맞추면
+   bottom = 100dvh − (100dvh − H)/2 − 0.34H = 50dvh + 0.16H.
+   아래에서 위로 쌓이게 해서 결과 문구가 늘어도 글씨를 덮지 않는다. */
+.speakBox {
   position: absolute;
   left: 16px;
   right: 16px;
-  bottom: calc(env(safe-area-inset-bottom) + 24px);
+  bottom: calc(50dvh + 0.16 * min(100dvh, 177.78vw));
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   color: #fff;
   cursor: default;
 }
@@ -218,8 +222,14 @@
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 .panelRow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(env(safe-area-inset-bottom) + 24px);
   display: flex;
+  justify-content: center;
   gap: 10px;
+  cursor: default;
 }
 .ghost {
   padding: 9px 16px;
