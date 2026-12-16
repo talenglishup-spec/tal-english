@@ -62,6 +62,30 @@ export default function ReelsPage() {
   // 녹음·채점 회차. 영상을 넘기거나 다시 보면 올려서, 늦게 온 결과를 버린다.
   const tokenRef = useRef(0);
 
+  // 소리 듣기 — 모범 발음(영상에서 외침만 잘라 둔 /ai-reels/<키>_model.mp3)과
+  // 방금 녹음한 내 발음. 한 번에 하나만 재생한다.
+  const [myUrl, setMyUrl] = useState<string | null>(null);
+  const [playing, setPlaying] = useState<'model' | 'mine' | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const stopAudio = () => {
+    if (audioRef.current) { try { audioRef.current.pause(); } catch (e) { /* 이미 멈춤 */ } audioRef.current = null; }
+    setPlaying(null);
+  };
+  const playAudio = (which: 'model' | 'mine', url: string) => {
+    stopAudio();
+    const a = new Audio(url);
+    audioRef.current = a;
+    setPlaying(which);
+    const done = () => { if (audioRef.current === a) { audioRef.current = null; setPlaying(null); } };
+    a.onended = done;
+    a.play().catch((err) => {
+      done();
+      trackEvent({ event: 'playback_error', tab: `reels:${which}:${String(err?.name || 'unknown')}` });
+    });
+  };
+  const replaceMyUrl = (u: string | null) =>
+    setMyUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return u; });
+
   useEffect(() => { initSessionTracking('reels', 'organic'); }, []);
 
   // 화면에 60% 이상 보이는 영상이 현재 영상
@@ -112,6 +136,7 @@ export default function ReelsPage() {
     setEnded(false);
     setStage('idle');
     setResult(null);
+    replaceMyUrl(null);
     shownAt.current = Date.now();
     viewFlags.current = { triggered: false, completed: false };
     const leaving = active;
@@ -119,6 +144,7 @@ export default function ReelsPage() {
       tokenRef.current += 1;
       stopRecording();
       cleanupRecording();
+      stopAudio();
       trackClipView({
         clip_id: aiReelClipId(AI_REELS[leaving].key),
         dwell_ms: Date.now() - shownAt.current,
@@ -150,6 +176,8 @@ export default function ReelsPage() {
     tokenRef.current += 1;
     stopRecording();
     cleanupRecording();
+    stopAudio();
+    replaceMyUrl(null);
     setEnded(false);
     setStage('idle');
     setResult(null);
@@ -190,6 +218,7 @@ export default function ReelsPage() {
     const idx = active;
     viewFlags.current.triggered = true;
     const token = ++tokenRef.current;
+    stopAudio(); // 소리가 나는 채로 녹음하면 그 소리가 채점된다
     setResult(null);
 
     let stream: MediaStream;
@@ -214,7 +243,9 @@ export default function ReelsPage() {
         const type = fmt?.mimeType || recorder.mimeType || 'audio/webm';
         const ext = fmt?.ext || (type.includes('mp4') ? 'mp4' : type.includes('ogg') ? 'ogg' : 'webm');
         viewFlags.current.completed = true;
-        score(idx, new Blob(chunks, { type }), ext, token);
+        const blob = new Blob(chunks, { type });
+        replaceMyUrl(URL.createObjectURL(blob));
+        score(idx, blob, ext, token);
       };
       recorder.start();
       setStage('recording');
@@ -319,18 +350,42 @@ export default function ReelsPage() {
               {stage === 'recording' && <p className={styles.prompt}>말해 보세요… <span>다 말하면 저절로 멈춰요</span></p>}
               {stage === 'scoring' && <p className={styles.prompt}>듣는 중…</p>}
 
-              <button
-                type="button"
-                className={`${styles.mic} ${stage === 'recording' ? styles.micOn : ''}`}
-                onClick={startSpeak}
-                disabled={stage === 'scoring'}
-                aria-label={stage === 'recording' ? '녹음 멈추기' : '말하기'}
-              >
-                {stage === 'scoring' ? <span className={styles.spinner} /> : stage === 'recording' ? '■' : '🎤'}
-              </button>
-              <span className={styles.micLabel}>
-                {stage === 'result' ? '다시 말하기' : stage === 'recording' ? '' : stage === 'idle' ? 'Speak' : ''}
-              </span>
+              <div className={styles.micRow}>
+                <button
+                  type="button"
+                  className={`${styles.side} ${playing === 'model' ? styles.sideOn : ''}`}
+                  onClick={() => (playing === 'model' ? stopAudio() : playAudio('model', `/ai-reels/${reel.key}_model.mp3`))}
+                  disabled={stage === 'recording' || stage === 'scoring'}
+                >
+                  <span className={styles.sideIcon}>{playing === 'model' ? '■' : '🔊'}</span>
+                  모범 발음
+                </button>
+
+                <div className={styles.micCol}>
+                  <button
+                    type="button"
+                    className={`${styles.mic} ${stage === 'recording' ? styles.micOn : ''}`}
+                    onClick={startSpeak}
+                    disabled={stage === 'scoring'}
+                    aria-label={stage === 'recording' ? '녹음 멈추기' : '말하기'}
+                  >
+                    {stage === 'scoring' ? <span className={styles.spinner} /> : stage === 'recording' ? '■' : '🎤'}
+                  </button>
+                  <span className={styles.micLabel}>
+                    {stage === 'result' ? '다시 말하기' : stage === 'idle' ? 'Speak' : ''}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  className={`${styles.side} ${playing === 'mine' ? styles.sideOn : ''}`}
+                  onClick={() => (playing === 'mine' ? stopAudio() : myUrl && playAudio('mine', myUrl))}
+                  disabled={!myUrl || stage === 'recording' || stage === 'scoring'}
+                >
+                  <span className={styles.sideIcon}>{playing === 'mine' ? '■' : '▶'}</span>
+                  내 발음
+                </button>
+              </div>
             </div>
 
             <div className={styles.panelRow} onClick={stop}>
