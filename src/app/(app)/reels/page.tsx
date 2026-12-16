@@ -20,6 +20,7 @@ import styles from './reels.module.css';
 
 const REC_MAX_SEC = 8;    // 시끄러운 곳에서 무음 감지가 못 끊을 때의 상한
 const REC_MIN_MS = 1500;  // 누르자마자 끊기는 것 방지
+const PAUSE_CARD_SEC = 2.95; // 영상 끝 멈춤 화면 길이(3초) — 경계 프레임 여유
 
 /** iOS Safari는 webm 녹음이 안 된다 — 되는 포맷을 고른다 (ShortsExperience와 같은 규칙) */
 function pickRecordingFormat(): { mimeType: string; ext: string } | null {
@@ -342,6 +343,12 @@ function ReelsFeed({ reels }: { reels: Reel[] }) {
             playsInline
             muted
             preload={Math.abs(i - active) <= 1 ? 'auto' : 'metadata'}
+            // 영상 끝 3초는 "따라 말해 보세요" 멈춤 화면(make_sample.sh가 붙임) —
+            // 뜻이 나오는 그 순간부터 Speak 패널을 띄운다. 끝나도 마찬가지.
+            onTimeUpdate={(e) => {
+              const v = e.currentTarget;
+              if (i === active && !ended && v.duration && v.currentTime >= v.duration - PAUSE_CARD_SEC) setEnded(true);
+            }}
             onEnded={() => { if (i === active) setEnded(true); }}
           />
           {i === active && !soundOn && !ended && (

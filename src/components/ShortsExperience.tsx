@@ -3156,7 +3156,7 @@ export default function ShortsPage() {
                             <span className={styles.homeGroupName}>
                               릴스 영상 <span className={styles.homeReelsTag}>테스트</span>
                             </span>
-                            <span className={styles.homeGroupDesc}>AI 선수 영상 · 보고 바로 따라 말해요</span>
+                            <span className={styles.homeGroupDesc}>보고 바로 따라 말해요</span>
                           </span>
                           <span className={styles.homeGroupSound} aria-label="소리를 내서 말해요">🎤</span>
                         </button>
