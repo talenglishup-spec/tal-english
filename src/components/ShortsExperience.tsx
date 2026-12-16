@@ -3156,6 +3156,16 @@ export default function ShortsPage() {
                   </div>
                 )}
 
+                {/* AI 선수 릴스 (테스트, 12/17 2차 방문용) — 결과를 보고 지우거나
+                    정식 분류로 옮긴다. 화면은 src/app/(app)/reels */}
+                <button
+                  type="button"
+                  className={styles.homeReelsBtn}
+                  onClick={() => router.push('/reels')}
+                >
+                  🎬 릴스 영상 <span className={styles.homeReelsTag}>테스트</span>
+                </button>
+
                 <button
                   type="button"
                   className={styles.homeGuideToggle}

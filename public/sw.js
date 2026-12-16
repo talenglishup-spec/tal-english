@@ -30,6 +30,10 @@ self.addEventListener('fetch', (event) => {
   // API 요청은 항상 네트워크 우선 (캐시 안 함)
   if (url.pathname.startsWith('/api/')) return;
 
+  // 영상: 브라우저가 직접 받게 둔다. 워커를 거치면 iOS Safari 가 Range
+  // 요청을 못 받아 재생이 안 되는 경우가 있다 (/ai-reels 릴스 테스트).
+  if (url.pathname.endsWith('.mp4')) return;
+
   // 탐색 요청(HTML): 네트워크 먼저, 실패 시 캐시
   if (request.mode === 'navigate') {
     event.respondWith(

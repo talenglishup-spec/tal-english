@@ -3550,6 +3550,30 @@
   color: var(--text-muted);
 }
 
+/* AI 선수 릴스 (테스트) — 시작하기보다 한 단계 약한 보조 버튼 */
+.homeReelsBtn {
+  width: 100%;
+  margin-top: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--bg-white);
+  color: var(--tal-blue);
+  border: 2px solid var(--tal-blue);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-md);
+  font-weight: 800;
+  cursor: pointer;
+}
+.homeReelsBtn:active { opacity: 0.7; }
+.homeReelsTag {
+  margin-left: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #ffe27a;
+  color: #000;
+  font-size: 11px;
+  vertical-align: middle;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .homeGroupCard, .homeStartBtn { transition: none; }
 }
