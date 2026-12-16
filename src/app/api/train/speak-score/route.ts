@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, after } from 'next/server';
 import { createClient } from '@/utils/supabaseServer';
 import { getClipItems } from '@/lib/sheets';
+import { aiReelTarget } from '@/lib/aiReels';
 import { OpenAI } from 'openai';
 import {
   levenshtein, judgeSpeechEarly, STT_PROMPT, WHISPER_PROMPT, type Judgement, type SttPartial,
@@ -41,6 +42,7 @@ export async function POST(req: NextRequest) {
     const source =
       modeRaw === 'challenge' ? 'challenge'
       : modeRaw === 'collection_retry' ? 'collection_retry'
+      : modeRaw === 'reels' ? 'reels' // AI 선수 릴스(테스트) — 레벨 미반영
       : 'shorts';
 
     if (!audio || !clip_id) {
@@ -112,13 +114,16 @@ export async function POST(req: NextRequest) {
     // 정답 문구는 클라이언트가 보낸 값을 신뢰하지 않고 clip_id로 서버에서
     // 직접 조회한다. 클라이언트가 target_phrase를 임의로 조작해 채점을
     // 우회하는 것을 막기 위함.
-    const clips = await clipsPromise;
+    // AI 선수 릴스(테스트)는 시트에 없다 — 서버 목록(lib/aiReels)에서 찾는다.
+    const reelTarget = aiReelTarget(clip_id);
+    if (reelTarget) clipsPromise.catch(() => {}); // 기다리지 않으므로 거부를 흘려보낸다
+    const clips = reelTarget ? [] : await clipsPromise;
     const tClips = Date.now() - t0;
-    const clip = clips.find(c => c.clip_id === clip_id);
-    if (!clip || !clip.target_phrase) {
+    const clip = reelTarget ? null : clips.find(c => c.clip_id === clip_id);
+    if (!reelTarget && (!clip || !clip.target_phrase)) {
       return NextResponse.json({ error: 'Unknown clip_id' }, { status: 400 });
     }
-    const target_phrase = clip.target_phrase;
+    const target_phrase = reelTarget ?? clip!.target_phrase;
 
     // 판정: 점수 숫자가 아니라 "표현을 맞게 말했는가" — 내용어의 PASS_RATIO
     // 이상이 순서대로 인식되면 합격(쇼츠·챌린지·재도전 공통 단일 기준).
