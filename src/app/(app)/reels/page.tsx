@@ -96,7 +96,6 @@ export default function ReelsPage() {
           ‹
         </button>
         <span className={styles.title}>릴스 <span className={styles.testTag}>테스트</span></span>
-        <span className={styles.count}>{active + 1}/{REELS.length}</span>
       </div>
 
       {REELS.map((r, i) => (
