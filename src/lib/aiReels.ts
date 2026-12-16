@@ -14,6 +14,8 @@ export const AI_REELS = [
   { key: '4_man_on', phrase: 'Man on!', ko: '(수비) 붙었다!' },
   { key: '5_over_me', phrase: 'Over me!', ko: '나 넘어간다!' },
   { key: '6_finish', phrase: 'Finish!', ko: '마무리해!' },
+  { key: '7_come_here', phrase: 'Come here!', ko: '이쪽으로 와!' },
+  { key: '8_stay_there', phrase: 'Stay there!', ko: '거기 있어!' },
 ] as const;
 
 export const AI_REEL_PREFIX = 'ai-reel-';
