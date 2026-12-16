@@ -40,7 +40,28 @@ function pickRecordingFormat(): { mimeType: string; ext: string } | null {
 type Stage = 'idle' | 'recording' | 'scoring' | 'result';
 type Result = { passed: boolean; heard: boolean; transcript: string } | { error: true };
 
+type Reel = (typeof AI_REELS)[number];
+
+/** 들어올 때마다 순서를 섞는다 (Fisher–Yates) */
+function shuffled(list: readonly Reel[]): Reel[] {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// 순서는 브라우저에서만 정한다 — 서버에서 섞으면 화면과 순서가 어긋난다
+// (하이드레이션 불일치). 정해지기 전엔 검은 화면 한 프레임.
 export default function ReelsPage() {
+  const [reels, setReels] = useState<Reel[] | null>(null);
+  useEffect(() => { setReels(shuffled(AI_REELS)); }, []);
+  if (!reels) return <div className={styles.feed} />;
+  return <ReelsFeed reels={reels} />;
+}
+
+function ReelsFeed({ reels }: { reels: Reel[] }) {
   const router = useRouter();
   const videoRefs = useRef<(HTMLVideoElement | null)[]>([]);
   const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -146,7 +167,7 @@ export default function ReelsPage() {
       cleanupRecording();
       stopAudio();
       trackClipView({
-        clip_id: aiReelClipId(AI_REELS[leaving].key),
+        clip_id: aiReelClipId(reels[leaving].key),
         dwell_ms: Date.now() - shownAt.current,
         speak_triggered: viewFlags.current.triggered,
         speak_completed: viewFlags.current.completed,
@@ -186,7 +207,7 @@ export default function ReelsPage() {
   };
 
   const goNext = () => {
-    const next = active + 1 < AI_REELS.length ? active + 1 : 0;
+    const next = active + 1 < reels.length ? active + 1 : 0;
     itemRefs.current[next]?.scrollIntoView({ behavior: 'smooth' });
   };
 
@@ -195,7 +216,7 @@ export default function ReelsPage() {
     try {
       const fd = new FormData();
       fd.append('audio', blob, `speech.${ext}`);
-      fd.append('clip_id', aiReelClipId(AI_REELS[idx].key));
+      fd.append('clip_id', aiReelClipId(reels[idx].key));
       fd.append('mode', 'reels');
       const controller = new AbortController();
       const t = setTimeout(() => controller.abort(), 12000);
@@ -260,7 +281,7 @@ export default function ReelsPage() {
         const buf = new Float32Array(analyser.fftSize);
         const startedAt = Date.now();
         let floorSum = 0, floorN = 0, spoke = false, firstLoudAt = 0, lastLoudAt = 0;
-        const target = AI_REELS[idx].phrase;
+        const target = reels[idx].phrase;
         const timer = setInterval(() => {
           analyser.getFloatTimeDomainData(buf);
           let sum = 0;
@@ -291,7 +312,7 @@ export default function ReelsPage() {
     }
   };
 
-  const reel = AI_REELS[active];
+  const reel = reels[active];
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
   return (
@@ -303,7 +324,7 @@ export default function ReelsPage() {
         <span className={styles.title}>릴스 <span className={styles.testTag}>테스트</span></span>
       </div>
 
-      {AI_REELS.map((r, i) => (
+      {reels.map((r, i) => (
         <div
           key={r.key}
           className={styles.item}
@@ -391,7 +412,7 @@ export default function ReelsPage() {
             <div className={styles.panelRow} onClick={stop}>
                 <button type="button" className={styles.ghost} onClick={replay}>↺ 다시 보기</button>
                 <button type="button" className={styles.ghost} onClick={goNext}>
-                  {active + 1 < AI_REELS.length ? '다음 영상 ↓' : '처음으로 ↑'}
+                  {active + 1 < reels.length ? '다음 영상 ↓' : '처음으로 ↑'}
                 </button>
             </div>
             </>

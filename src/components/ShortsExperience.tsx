@@ -3140,6 +3140,26 @@ export default function ShortsPage() {
                             </button>
                           );
                         })}
+
+                        {/* AI 선수 릴스 (테스트, 12/17 2차 방문용) — 라커룸 바로 밑.
+                            고르는 카드가 아니라 누르면 바로 /reels 로 간다(화면은
+                            src/app/(app)/reels). 결과를 보고 지우거나 정식 분류로 옮긴다. */}
+                        <button
+                          type="button"
+                          className={styles.homeGroupCard}
+                          onClick={() => router.push('/reels')}
+                        >
+                          <span className={styles.homeGroupThumb}>
+                            <img src="/ai-reels/3_turn.jpg" alt="" loading="lazy" />
+                          </span>
+                          <span className={styles.homeGroupText}>
+                            <span className={styles.homeGroupName}>
+                              릴스 영상 <span className={styles.homeReelsTag}>테스트</span>
+                            </span>
+                            <span className={styles.homeGroupDesc}>AI 선수 영상 · 보고 바로 따라 말해요</span>
+                          </span>
+                          <span className={styles.homeGroupSound} aria-label="소리를 내서 말해요">🎤</span>
+                        </button>
                       </div>
                     )}
 
@@ -3155,16 +3175,6 @@ export default function ShortsPage() {
                     <p className={styles.homeQuietNote}>이어폰만 있으면 조용히 할 수 있어요</p>
                   </div>
                 )}
-
-                {/* AI 선수 릴스 (테스트, 12/17 2차 방문용) — 결과를 보고 지우거나
-                    정식 분류로 옮긴다. 화면은 src/app/(app)/reels */}
-                <button
-                  type="button"
-                  className={styles.homeReelsBtn}
-                  onClick={() => router.push('/reels')}
-                >
-                  🎬 릴스 영상 <span className={styles.homeReelsTag}>테스트</span>
-                </button>
 
                 <button
                   type="button"
