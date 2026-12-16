@@ -17,8 +17,9 @@ const REELS = [
   { key: '1_keep_it', vertical: true },
   { key: '2_press', vertical: true },
   { key: '3_turn', vertical: true },
-  { key: '4_man_on', vertical: false },
+  { key: '4_man_on', vertical: true },
   { key: '5_over_me', vertical: true },
+  { key: '6_finish', vertical: true },
 ] as const;
 
 export default function ReelsPage() {
