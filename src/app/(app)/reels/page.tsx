@@ -13,7 +13,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { initSessionTracking, trackClipView, trackEvent } from '@/lib/track';
+import { initSessionTracking, onAppLeave, trackClipView, trackEvent, trackTabEnter } from '@/lib/track';
 import { silenceTailMs } from '@/lib/vadTail';
 import { AI_REELS, aiReelClipId } from '@/lib/aiReels';
 import styles from './reels.module.css';
@@ -95,6 +95,7 @@ function ReelsFeed({ reels }: { reels: Reel[] }) {
   };
   const playAudio = (which: 'model' | 'mine', url: string) => {
     stopAudio();
+    trackEvent({ event: 'reel_action', tab: `${which}:${reels[activeRef.current].key}` });
     const a = new Audio(url);
     audioRef.current = a;
     setPlaying(which);
@@ -108,7 +109,33 @@ function ReelsFeed({ reels }: { reels: Reel[] }) {
   const replaceMyUrl = (u: string | null) =>
     setMyUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return u; });
 
-  useEffect(() => { initSessionTracking('reels', 'organic'); }, []);
+  // 홈에서 넘어왔으면 추적은 이미 켜져 있다 — 체류 시간이 홈에 붙지 않게
+  // 여기서 '릴스' 탭으로 바꿔 단다.
+  useEffect(() => { initSessionTracking('reels', 'organic'); trackTabEnter('reels'); }, []);
+
+  // 앱을 떠나면(백그라운드·닫기) 보던 릴스를 그 자리에서 기록한다. 넘기거나
+  // 뒤로 가기를 해야만 기록되던 탓에 마지막 한 편이 빠지던 문제.
+  // 돌아오면 같은 영상의 새 시청으로 다시 잰다.
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const awayRef = useRef(false);
+  useEffect(() => onAppLeave(
+    () => {
+      if (awayRef.current) return; // hidden 뒤 pagehide — 한 번만
+      awayRef.current = true;
+      trackClipView({
+        clip_id: aiReelClipId(reels[activeRef.current].key),
+        dwell_ms: Date.now() - shownAt.current,
+        speak_triggered: viewFlags.current.triggered,
+        speak_completed: viewFlags.current.completed,
+      });
+    },
+    () => {
+      awayRef.current = false;
+      shownAt.current = Date.now();
+      viewFlags.current = { triggered: false, completed: false };
+    },
+  ), [reels]);
 
   // 화면에 60% 이상 보이는 영상이 현재 영상
   useEffect(() => {
@@ -167,6 +194,7 @@ function ReelsFeed({ reels }: { reels: Reel[] }) {
       stopRecording();
       cleanupRecording();
       stopAudio();
+      if (awayRef.current) return; // 앱을 떠날 때 이미 기록했다
       trackClipView({
         clip_id: aiReelClipId(reels[leaving].key),
         dwell_ms: Date.now() - shownAt.current,
@@ -195,6 +223,7 @@ function ReelsFeed({ reels }: { reels: Reel[] }) {
   const replay = () => {
     const v = videoRefs.current[active];
     if (!v) return;
+    trackEvent({ event: 'reel_action', tab: `replay:${reels[active].key}` });
     tokenRef.current += 1;
     stopRecording();
     cleanupRecording();

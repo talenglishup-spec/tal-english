@@ -35,7 +35,10 @@ type TrackEvent = {
     | 'embed_error'
     // 채점 왕복 시간(진단). tab = '<폰 전체ms>|<서버ms>|<녹음KB><포맷 첫 글자>'
     //   예: '1834|850|28w'. 폰 전체 − 서버 = 업로드·네트워크 몫.
-    | 'score_timing';
+    | 'score_timing'
+    // 릴스(테스트) 버튼 사용. tab = '<replay|model|mine>:<릴스 키>'
+    //   예: 'model:4_man_on'. 모범 발음·내 발음·다시 보기를 실제로 쓰는지.
+    | 'reel_action';
   tab?: string;
   dwell_ms?: number;
   source?: 'organic' | 'push' | 'share';
@@ -61,6 +64,20 @@ let currentTab: string | null = null;
 let lastTab = 'home'; // 백그라운드 복귀 시 체류 재개용
 let tabEnteredAt = 0;
 let initialized = false;
+
+// 앱을 떠날 때(백그라운드·닫기) 화면이 "지금 보던 것"을 마감하게 하는 고리.
+// 릴스처럼 넘길 때만 시청을 기록하는 화면은, 이게 없으면 마지막 영상이 빠진다.
+// leave는 flush 직전에 불려서 같은 Beacon에 실린다. hidden 뒤 pagehide가 또
+// 오므로 leave는 두 번 불릴 수 있다 — 화면 쪽에서 한 번만 기록하게 막는다.
+const leaveHooks = new Set<() => void>();
+const resumeHooks = new Set<() => void>();
+export function onAppLeave(leave: () => void, resume: () => void) {
+  leaveHooks.add(leave);
+  resumeHooks.add(resume);
+  return () => { leaveHooks.delete(leave); resumeHooks.delete(resume); };
+}
+const runHooks = (hooks: Set<() => void>) =>
+  hooks.forEach((fn) => { try { fn(); } catch (e) { /* 추적 실패는 무시 */ } });
 
 export function setSessionSource(source: 'organic' | 'push' | 'share') {
   sessionSource = source;
@@ -138,6 +155,7 @@ export function initSessionTracking(initialTab: string, source: 'organic' | 'pus
   trackTabEnter(initialTab);
 
   const onLeave = () => {
+    runHooks(leaveHooks);
     closeDwell();
     buffer.push({ event: 'session_end', source: sessionSource });
     flush(true); // 이탈 시엔 반드시 Beacon
@@ -150,6 +168,7 @@ export function initSessionTracking(initialTab: string, source: 'organic' | 'pus
       // 백그라운드 복귀 — 새 세션 시작으로 기록하고 직전 탭 체류 재개
       trackEvent({ event: 'session_start' });
       trackTabEnter(lastTab);
+      runHooks(resumeHooks);
     }
   });
   window.addEventListener('pagehide', onLeave);

@@ -68,6 +68,8 @@ export async function POST(req: NextRequest) {
       'embed_error',
       // 채점 왕복 시간 — tab='<폰 전체ms>|<서버ms>|<녹음KB><포맷>'
       'score_timing',
+      // 릴스 버튼 사용 — tab='<replay|model|mine>:<릴스 키>'
+      'reel_action',
     ]);
     const rows = events
       .filter((e: any) => VALID.has(e?.event))
