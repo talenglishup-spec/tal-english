@@ -332,3 +332,20 @@ test('whisper 대기 상한: 빠른 둘이 한글이면 whisper를 끝까지 기
   const d = judgeSpeechEarly('Take him!', st, { giveUpWhisper: true });
   assert.ok(d.done && d.result?.passed);
 });
+
+test('"Line up!"은 "Up!"만 외쳐도 통과 — 12/18 체험단·12/15 실측', () => {
+  for (const target of ['Line up!', '(Line) Up!']) {
+    assert.ok(judgeSpeech(target, { full: 'Up', mini: 'Up! Up!', whisper: 'Old. Old.' })!.passed);
+    assert.ok(judgeSpeech(target, { full: 'Line off', mini: '라인업', whisper: 'Line of.' })!.passed);
+    assert.ok(judgeSpeech(target, { full: 'Line up.', mini: 'Up', whisper: null })!.ratio === 1);
+  }
+});
+
+test('"Up"이 아닌 소리는 여전히 탈락하고, 다른 표현에는 번지지 않는다', () => {
+  for (const t of ['oh', 'All', 'stop', 'Off.', 'off', 'Shut up', 'Hurry up', '']) {
+    assert.equal(judgeTranscript('Line up!', t).passed, false, t);
+  }
+  assert.equal(judgeSpeech('Line up!', { full: 'Up', mini: '', whisper: 'Up' })!.passed, false); // 무음
+  assert.equal(judgeTranscript('Drop a bit!', 'Up').passed, false);
+  assert.equal(judgeTranscript('Man on!', 'on').passed, false);
+});

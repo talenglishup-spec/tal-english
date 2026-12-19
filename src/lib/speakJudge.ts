@@ -321,6 +321,20 @@ export function isNoiseTranscript(text: string): boolean {
   return hasForeignScript(text);
 }
 
+/**
+ * 줄여 외쳐도 맞는 말 — 경기에서는 "Line up!"을 "Up!"만 외치기도 한다.
+ * 단어 절반(0.5)이라 비율로는 탈락한다. 12/18 체험단에서 앱이 "Up"이라고 정확히
+ * 듣고도 탈락시켜 한 선수가 여섯 번을 다시 말했다(user-clip-24).
+ * 받아쓰기 전체가 그 말일 때만, 철자까지 같아야 인정한다 — "off"·"oh"는 안 된다.
+ */
+const SHORT_FORMS: Record<string, string> = { 'line up': 'up' };
+
+function saidShortForm(target: string, spoken: string): boolean {
+  const short = SHORT_FORMS[target.split(/\s+/).map(normWord).filter(Boolean).join(' ')];
+  const said = spoken.split(/\s+/).map(normSpoken).filter(Boolean);
+  return !!short && said.length > 0 && said.every(w => w === short);
+}
+
 export type Judgement = { transcript: string; words: WordMark[]; ratio: number; passed: boolean };
 
 export function judgeTranscript(target: string, transcript: string): Judgement {
@@ -328,7 +342,9 @@ export function judgeTranscript(target: string, transcript: string): Judgement {
   const words = wordDiff(target, clean);
   const content = words.filter(w => !STOPWORDS.has(normWord(w.w)));
   const gate = content.length > 0 ? content : words; // 전부 기능어면 전체로 판정
-  const ratio = gate.length > 0 ? gate.filter(w => w.ok).length / gate.length : 0;
+  const wordRatio = gate.length > 0 ? gate.filter(w => w.ok).length / gate.length : 0;
+  // 온전히 말한 후보가 있으면 그쪽이 뽑히도록, 줄임말은 합격선까지만 올린다
+  const ratio = saidShortForm(target, clean) ? Math.max(wordRatio, PASS_RATIO) : wordRatio;
   return { transcript: clean, words, ratio, passed: clean.trim().length > 0 && ratio >= PASS_RATIO };
 }
 
