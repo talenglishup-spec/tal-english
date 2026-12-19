@@ -15,7 +15,7 @@ import CollectionBoard from '@/components/CollectionBoard';
 import PushSettings from '@/components/PushSettings';
 import { isPhoneLandscape, onOrientationChange } from '@/lib/phoneLandscape';
 import InquiryForm from '@/components/InquiryForm';
-import { STAFF_EMAILS } from '@/lib/staff';
+import { STAFF_EMAILS, MIX_PREVIEW_IDS } from '@/lib/staff';
 import { splitCaption, captionText } from '@/lib/caption';
 import { pickFromPools } from '@/lib/clipLookup';
 import { feedRenderCount } from '@/lib/feedWindow';
@@ -294,6 +294,9 @@ export default function ShortsPage() {
   // 끝낸 뒤에는 마지막 스텝 3개만 계속 돌아서 할 게 없었다. 섞은 순서를 clip_id
   // 로만 들고 있는다 — 시트에서 끈 클립은 목록 새로고침 때 저절로 빠진다.
   const [mixIds, setMixIds] = useState<string[] | null>(null);
+  // 전체 랜덤 미리보기(/home?preview=mix, 대표 계정만 — lib/staff)
+  const [mixPreview, setMixPreview] = useState(false);
+  const mixPreviewRef = useRef(false);
   // 홈 런처에서 고른 카드 (아직 "시작하기"를 누르지 않은 상태)
   const [pickedGroup, setPickedGroup] = useState<string>(FEED_GROUPS[0].key);
   // 런처용 전체 목록. 쇼츠 피드(clips)는 `speak=1` 로 받아 말하기 클립만 들어
@@ -680,7 +683,10 @@ export default function ShortsPage() {
   const isMixFeed = !!mixIds && !groupFeed && !savedFeedSnapshot && !isPrivilegedFeed;
   const isMixFeedRef = useRef(false);
   isMixFeedRef.current = isMixFeed;
-  const courseComplete = useMemo(() => isCourseComplete(clips, passedClips), [clips, passedClips]);
+  const courseComplete = useMemo(
+    () => mixPreview || isCourseComplete(clips, passedClips),
+    [clips, passedClips, mixPreview],
+  );
 
   // 피드에 실제로 쓸 레벨 — 붙잡아 둔 레벨이 아직 해금 목록에 있으면 그것,
   // 아니면(최초 진입·데이터 교체 등) 현재 진행 레벨로 되돌린다.
@@ -979,9 +985,14 @@ export default function ShortsPage() {
             if (levelFirst) firstId = levelFirst.clip_id;
             // 모든 스텝을 끝낸 선수는 처음부터 전체 랜덤으로 연다. 공유 링크로
             // 왔으면 그 클립을 맨 앞에 둔다.
-            if (isCourseComplete(items, pSet)) {
+            // 미리보기는 다 끝낸 선수와 똑같이 보여야 하므로 전부 통과한 것으로 섞는다.
+            const preview = MIX_PREVIEW_IDS.has(session.user.id)
+              && new URLSearchParams(window.location.search).get('preview') === 'mix';
+            mixPreviewRef.current = preview;
+            setMixPreview(preview);
+            if (preview || isCourseComplete(items, pSet)) {
               const shared = new URLSearchParams(window.location.search).get('clip');
-              const order = mixFeedOrder(items, pSet).map((c: any) => c.clip_id as string);
+              const order = mixFeedOrder(items, preview ? new Set(items.map((c: any) => c.clip_id)) : pSet).map((c: any) => c.clip_id as string);
               if (shared && order.includes(shared)) {
                 order.splice(order.indexOf(shared), 1);
                 order.unshift(shared);
@@ -2042,7 +2053,10 @@ export default function ShortsPage() {
   // 전체 랜덤 시작(또는 다시 섞기) — 들어올 때마다, 그리고 끝까지 볼 때마다 섞는다.
   const startMix = () => {
     // ref로 읽는다 — 플레이어 오류 콜백처럼 오래된 클로저에서도 불린다(goNextClip)
-    const order = mixFeedOrder(clipsRef.current, passedClipsRef.current, activePresetIdRef.current);
+    const passed = mixPreviewRef.current
+      ? new Set<string>(clipsRef.current.map((c: any) => c.clip_id))
+      : passedClipsRef.current;
+    const order = mixFeedOrder(clipsRef.current, passed, activePresetIdRef.current);
     const first = order[0];
     if (!first) return;
     cancelAutoNext();

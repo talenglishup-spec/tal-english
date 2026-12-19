@@ -27,5 +27,11 @@ export const NON_TRIAL_PLAYER_IDS = new Set([
   'bb2a59c0-121f-4c26-9a62-8f1c91ab5f01', // 중복 가입(활동 0)
 ]);
 
+/**
+ * 전체 랜덤 미리보기 — /home?preview=mix 로 열면 스텝을 다 끝내지 않아도 전체
+ * 랜덤이 보인다. 대표 계정에서만 켜진다(선수가 주소를 알아도 스텝은 그대로다).
+ */
+export const MIX_PREVIEW_IDS = new Set(['ad5cf119-a719-4def-85d7-fe9f3e2d6a64']);
+
 export const isStaffEmail = (email?: string | null) =>
   !!email && STAFF_EMAILS.includes(email.trim().toLowerCase());
