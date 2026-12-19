@@ -28,6 +28,7 @@ export default function PrivacyPage() {
             <p>TAL(이하 '회사')은(는) 회원가입, 상담, 서비스 신청 등을 위해 아래와 같은 개인정보를 수집하고 있습니다.</p>
             <ul className="list-disc pl-5 mt-2 space-y-1">
               <li>필수항목: 이름, 이메일 주소, 서비스 이용 역할(선수, 학부모, 지도자 등)</li>
+              <li>문의하기 이용 시: 문의 내용, 기기 종류·브라우저, 앱 버전, 최근 본 학습 영상</li>
               <li>자동수집항목: 서비스 이용기록, 접속 로그, 쿠키, 접속 IP 정보</li>
             </ul>
           </div>
@@ -37,6 +38,7 @@ export default function PrivacyPage() {
             <p>회사는 수집한 개인정보를 다음의 목적을 위해 활용합니다.</p>
             <ul className="list-disc pl-5 mt-2 space-y-1">
               <li>TAL 학습 자료(PDF 등) 제공 및 앱 안내</li>
+              <li>문의 확인 및 불편 사항 해결</li>
               <li>신규 서비스(제품) 개발 및 맞춤 서비스 제공</li>
               <li>이벤트 및 광고성 정보 제공 및 참여기회 제공</li>
             </ul>
@@ -46,7 +48,7 @@ export default function PrivacyPage() {
             <h2 className="text-lg font-bold text-white mb-2">3. 개인정보의 보유 및 이용기간</h2>
             <p>원칙적으로, 개인정보 수집 및 이용목적이 달성된 후에는 해당 정보를 지체 없이 파기합니다. 단, 관계법령의 규정에 의하여 보존할 필요가 있는 경우 회사는 아래와 같이 관계법령에서 정한 일정한 기간 동안 회원정보를 보관합니다.</p>
             <ul className="list-disc pl-5 mt-2 space-y-1">
-              <li>보존 항목: 이름, 이메일 주소</li>
+              <li>보존 항목: 이름, 이메일 주소, 문의 내용</li>
               <li>보존 근거: 서비스 이용 종료 시까지 또는 이용자의 삭제 요청 시까지</li>
             </ul>
           </div>

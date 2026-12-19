@@ -1,0 +1,22 @@
+/* 문의하기 — 색·간격 변수는 ShortsPage.module.css 의 :root 값을 쓴다 */
+.box { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3); margin-bottom: var(--sp-3); border-radius: var(--r-md); background: var(--bg-slate); }
+.kinds { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.kind { min-height: 40px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid #cbd5e1; background: var(--bg-white); color: var(--text-muted); font-size: var(--fs-sm); font-weight: 700; cursor: pointer; }
+.kindOn { background: var(--tal-blue); border-color: var(--tal-blue); color: var(--text-light); }
+/* 16px 보다 작으면 iOS 가 입력할 때 화면을 확대한다 */
+.text { width: 100%; box-sizing: border-box; padding: var(--sp-3); border-radius: var(--r-sm); border: 1px solid #cbd5e1; background: var(--bg-white); color: var(--text-dark); font: inherit; font-size: 16px; line-height: 1.5; resize: vertical; }
+.text:focus-visible, .kind:focus-visible, .send:focus-visible { outline: 2px solid var(--tal-blue); outline-offset: 2px; }
+.meta { display: flex; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-xs); color: var(--text-muted); }
+.over { color: #b42318; font-weight: 700; }
+.send { min-height: 46px; border: none; border-radius: var(--r-md); background: var(--tal-blue); color: var(--text-light); font-size: 15px; font-weight: 700; cursor: pointer; }
+.send:disabled { opacity: 0.45; cursor: default; }
+.note { font-size: var(--fs-sm); font-weight: 700; text-align: center; }
+.note:empty { display: none; }
+.noteOk { color: var(--tal-blue); }
+.noteBad { color: #b42318; }
+.sent { border-top: 1px solid #d5dde7; padding-top: var(--sp-3); }
+.sentTitle { font-size: var(--fs-xs); font-weight: 800; color: var(--text-muted); margin-bottom: var(--sp-1); }
+.sentRow { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); padding: 6px 0; font-size: var(--fs-sm); color: var(--text-dark); }
+.sentText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status { flex-shrink: 0; font-size: var(--fs-xs); font-weight: 700; color: var(--text-muted); }
+.statusOn { color: var(--tal-blue); }

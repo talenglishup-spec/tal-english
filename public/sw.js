@@ -57,7 +57,8 @@ self.addEventListener('push', (event) => {
       body: d.body || '오늘의 훈련이 기다리고 있어요 ⚽',
       icon: '/brand/tal-app-192.png',
       badge: '/brand/tal-app-192.png',
-      tag: 'tal-reminder', // 같은 tag = 알림이 쌓이지 않고 최신으로 대체
+      // 같은 tag = 쌓이지 않고 최신으로 대체. 문의 알림은 건마다 다른 tag 를 보낸다.
+      tag: d.tag || 'tal-reminder',
       data: { url: d.url || '/home', nid: d.nid || '' },
     })
   );
@@ -78,7 +79,7 @@ self.addEventListener('notificationclick', (event) => {
     const opened = wins.find((w) => w.url.startsWith(self.location.origin));
     if (opened) {
       try { await opened.focus(); } catch (e) {}
-      opened.postMessage({ type: 'PUSH_OPENED', nid });
+      opened.postMessage({ type: 'PUSH_OPENED', nid, url });
     } else {
       await self.clients.openWindow(
         url + (url.includes('?') ? '&' : '?') + 'from=push&nid=' + encodeURIComponent(nid)

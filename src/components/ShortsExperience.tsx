@@ -13,6 +13,7 @@ import ChallengeDrill from '@/components/ChallengeDrill';
 import CollectionBoard from '@/components/CollectionBoard';
 import PushSettings from '@/components/PushSettings';
 import { isPhoneLandscape, onOrientationChange } from '@/lib/phoneLandscape';
+import InquiryForm from '@/components/InquiryForm';
 import { STAFF_EMAILS } from '@/lib/staff';
 import { splitCaption, captionText } from '@/lib/caption';
 import { pickFromPools } from '@/lib/clipLookup';
@@ -3358,9 +3359,8 @@ export default function ShortsPage() {
                   {/* 학습 알림 (웹푸시 · iOS 미설치 시 홈화면 추가 안내) */}
                   <PushSettings playerId={playerId} />
 
-                  {/* 문의하기 — 지금은 안내만 한다. 선수가 "안 돼요"만 전하면
-                      원인을 못 찾으므로, 이 화면을 캡처해 보내면 기기 정보까지
-                      같이 가도록 띄워 둔다. 내용 입력·전송은 다음 단계. */}
+                  {/* 문의하기 — 앱 안에서 바로 쓴다. 폰 종류·버전·직전 영상은
+                      자동으로 붙고, 운영진은 폰 알림과 /admin/inquiries 로 본다. */}
                   <button
                     type="button"
                     className={`${styles.myRow} ${styles.myRowQuiet}`}
@@ -3372,16 +3372,7 @@ export default function ShortsPage() {
                   </button>
 
                   {contactOpen && (
-                    <div className={styles.myHintBox}>
-                      <p className={styles.myHint}>
-                        <b>잘 안 되는 게 있으면 코치님께 말해 주세요.</b><br />
-                        이 화면을 캡처해서 같이 보여주면 원인을 훨씬 빨리 찾습니다.
-                      </p>
-                      <div className={styles.myDeviceInfo}>
-                        <div>{displayName}{email ? ` · ${email}` : ''}</div>
-                        <div>{deviceLine}</div>
-                      </div>
-                    </div>
+                    <InquiryForm device={deviceLine} getAppVersion={() => appVersionRef.current} />
                   )}
 
                   <button

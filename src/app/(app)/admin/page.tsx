@@ -435,6 +435,23 @@ export default function AdminPage() {
             <section className={styles.toolBar}>
                 <div className={styles.toolBarTitle}>콘텐츠 관리</div>
                 <div className={styles.toolGrid}>
+                    {/* 선수 문의 */}
+                    <div className={styles.toolCard}>
+                        <div className={styles.toolHead}>
+                            <span className={styles.toolName}>📮 선수 문의</span>
+                            <button
+                                onClick={() => window.location.href = '/admin/inquiries'}
+                                className={styles.toolBtn}
+                                style={{ background: '#0A228F' }}
+                            >
+                                문의 보기
+                            </button>
+                        </div>
+                        <p className={styles.toolDesc}>
+                            선수가 앱의 <b>마이 → 문의하기</b>로 보낸 메시지를 확인하고 처리합니다.
+                        </p>
+                    </div>
+
                     {/* 1. 쇼츠 클립 반영 */}
                     <div className={styles.toolCard}>
                         <div className={styles.toolHead}>

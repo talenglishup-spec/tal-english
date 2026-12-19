@@ -30,6 +30,12 @@ export default function PWARegistration() {
             body: JSON.stringify({ nid: event.data.nid }),
           }).catch(() => {});
         }
+        // 문의 알림은 열려 있던 앱도 문의 목록으로 옮긴다. 학습 알림(/home)은
+        // 예전처럼 보던 화면을 그대로 둔다.
+        if (event.data?.type === 'PUSH_OPENED' && event.data?.url === '/admin/inquiries'
+          && window.location.pathname !== '/admin/inquiries') {
+          window.location.assign('/admin/inquiries');
+        }
       });
     }
 
