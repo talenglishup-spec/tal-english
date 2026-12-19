@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireStaffAuth } from '@/utils/supabaseServer';
 import { getSupabaseAdmin } from '@/utils/supabase';
-import { isStaffEmail, TRIAL_START_KST } from '@/lib/staff';
+import { isStaffEmail, NON_TRIAL_PLAYER_IDS, TRIAL_START_KST } from '@/lib/staff';
 import { getLevels, clipsOfLevel, expressionsOfLevel, levelLabel } from '@/lib/levels';
 import { getClipItems } from '@/lib/sheets';
 
@@ -19,7 +19,7 @@ export const dynamic = 'force-dynamic';
  *     필요 없다 → 대시보드에서 축을 즉시 전환할 수 있다.
  *   - 체험단 20~50명 규모에선 전송량이 무의미하게 작다.
  *
- * 분석 대상: 운영진(lib/staff) 제외 + 체험단 시작일(TRIAL_START_KST) 이전 가입자 제외.
+ * 분석 대상: 운영진·코치·중복 계정(lib/staff) 제외 + 체험단 시작일(TRIAL_START_KST) 이전 가입자 제외.
  * ?since=YYYY-MM-DD 로 시작일을 바꾸고, ?since=all 이면 날짜로 거르지 않는다.
  * ?staff=1 이면 운영진도 포함.
  *
@@ -124,7 +124,7 @@ export async function GET(req: Request) {
     const allProfiles: any[] = profilesRes.data || [];
     const excluded = new Set<string>(
       allProfiles
-        .filter(p => (!includeStaff && isStaffEmail(p.email)) || (since && p.created_at && kstDate(p.created_at) < since))
+        .filter(p => (!includeStaff && (isStaffEmail(p.email) || NON_TRIAL_PLAYER_IDS.has(p.id))) || (since && p.created_at && kstDate(p.created_at) < since))
         .map(p => p.id)
     );
     const keep = (rows: any[] | null) => (rows || []).filter(r => !excluded.has(r.player_id));

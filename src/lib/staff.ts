@@ -16,5 +16,16 @@ export const STAFF_EMAILS = [
  */
 export const TRIAL_START_KST = '2026-12-01';
 
+/**
+ * 체험단과 같은 날 가입했지만 선수가 아닌 계정 — 분석에서만 뺀다.
+ * STAFF_EMAILS 에 넣지 않는 이유: 거기 넣으면 쇼츠 피드가 전체 보기로 바뀌어
+ * 이 사람들이 보는 앱이 달라진다. 빼고 나면 체험단은 19명이다(2026-12-19).
+ */
+export const NON_TRIAL_PLAYER_IDS = new Set([
+  'ad5cf119-a719-4def-85d7-fe9f3e2d6a64', // 대표 계정
+  '22f678a7-bdec-4c73-b742-700ec06efdb4', // 코치
+  'bb2a59c0-121f-4c26-9a62-8f1c91ab5f01', // 중복 가입(활동 0)
+]);
+
 export const isStaffEmail = (email?: string | null) =>
   !!email && STAFF_EMAILS.includes(email.trim().toLowerCase());
