@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { flushSync } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { getSupabase } from '@/utils/supabase';
 import GuideDocent from '@/components/GuideDocent';
@@ -20,7 +21,7 @@ import { pickFromPools } from '@/lib/clipLookup';
 import { feedRenderCount } from '@/lib/feedWindow';
 import { silenceTailMs } from '@/lib/vadTail';
 import { orderClips, parseShuffleMode, shuffleModeLabel, type ShuffleMode } from '@/lib/clipShuffle';
-import { sortClipsByLevel, getCurrentLevel, clipsOfLevel, getLevels, isLevelCleared, levelLabel, expressionsOfLevel, levelProgress, getUnlockedLevels, expressionKeyOf, passedExpressionKeysByLevel, isExpressionPassedInItsLevel, isExpressionPassed } from '@/lib/levels';
+import { sortClipsByLevel, getCurrentLevel, clipsOfLevel, getLevels, isLevelCleared, levelLabel, expressionsOfLevel, levelProgress, getUnlockedLevels, expressionKeyOf, passedExpressionKeysByLevel, isExpressionPassedInItsLevel, isExpressionPassed, isCourseComplete, mixFeedOrder } from '@/lib/levels';
 import { initSessionTracking, trackTabEnter, trackClipView, trackEvent } from '@/lib/track';
 
 // ── 플레이어 아키텍처: 단일 영구 플레이어 ──────────────────────────
@@ -289,6 +290,10 @@ export default function ShortsPage() {
   // 보여준다. 경기 카드는 지금의 쇼츠 피드(레벨 게이트)로 그냥 들어간다 —
   // 1주차 리텐션 측정이 그 게이트를 전제로 돌고 있어 건드리지 않는다.
   const [groupFeed, setGroupFeed] = useState<{ group: FeedGroup; clips: any[] } | null>(null);
+  // 전체 랜덤 피드 — 모든 스텝을 끝낸 선수가 이어서 보는 피드(2026-12-19).
+  // 끝낸 뒤에는 마지막 스텝 3개만 계속 돌아서 할 게 없었다. 섞은 순서를 clip_id
+  // 로만 들고 있는다 — 시트에서 끈 클립은 목록 새로고침 때 저절로 빠진다.
+  const [mixIds, setMixIds] = useState<string[] | null>(null);
   // 홈 런처에서 고른 카드 (아직 "시작하기"를 누르지 않은 상태)
   const [pickedGroup, setPickedGroup] = useState<string>(FEED_GROUPS[0].key);
   // 런처용 전체 목록. 쇼츠 피드(clips)는 `speak=1` 로 받아 말하기 클립만 들어
@@ -614,6 +619,8 @@ export default function ShortsPage() {
   );
   useEffect(() => { passedExprRef.current = passedExprByLevel; }, [passedExprByLevel]);
   useEffect(() => { clipsRef.current = clips; }, [clips]);
+  const passedClipsRef = useRef<Set<string>>(new Set());
+  useEffect(() => { passedClipsRef.current = passedClips; }, [passedClips]);
 
   // ⑥ 오늘 훈련 활성 시청 누적초 로드 + 1초 틱 (통합 쇼츠 탭 재생 중일 때 증가)
   useEffect(() => {
@@ -669,6 +676,11 @@ export default function ShortsPage() {
   // 실제 피드 권한 — 토글이 켜져 있으면 관리자여도 일반 유저처럼 본다.
   const isPrivilegedFeed = isPrivilegedAccount && !previewAsUser;
   const [viewingLevel, setViewingLevel] = useState<string | null>(null);
+  // 지금 보는 피드가 전체 랜덤인가 — 분류·저장 피드를 보는 동안은 아니다.
+  const isMixFeed = !!mixIds && !groupFeed && !savedFeedSnapshot && !isPrivilegedFeed;
+  const isMixFeedRef = useRef(false);
+  isMixFeedRef.current = isMixFeed;
+  const courseComplete = useMemo(() => isCourseComplete(clips, passedClips), [clips, passedClips]);
 
   // 피드에 실제로 쓸 레벨 — 붙잡아 둔 레벨이 아직 해금 목록에 있으면 그것,
   // 아니면(최초 진입·데이터 교체 등) 현재 진행 레벨로 되돌린다.
@@ -698,8 +710,13 @@ export default function ShortsPage() {
     if (groupFeed) return groupFeed.clips;
     if (savedFeedSnapshot) return savedFeedSnapshot;
     if (isPrivilegedFeed) return clips;
+    if (mixIds) {
+      const byId = new Map(clips.map((c: any) => [c.clip_id, c]));
+      const mixed = mixIds.map(id => byId.get(id)).filter(Boolean) as any[];
+      if (mixed.length > 0) return mixed;
+    }
     return activeLevel ? clipsOfLevel(clips, activeLevel) : clips;
-  }, [clips, activeLevel, isPrivilegedFeed, savedFeedSnapshot, groupFeed]);
+  }, [clips, activeLevel, isPrivilegedFeed, savedFeedSnapshot, groupFeed, mixIds]);
 
   // 콘텐츠가 있는 분류만 카드로 낸다 — 눌러도 빈 화면이 나오는 입구는
   // "고장난 앱"으로 읽힌다(상단 카테고리 칩과 같은 규칙).
@@ -960,6 +977,18 @@ export default function ShortsPage() {
             const lv = getCurrentLevel(items, pSet);
             const levelFirst = lv ? clipsOfLevel(items, lv)[0] : null;
             if (levelFirst) firstId = levelFirst.clip_id;
+            // 모든 스텝을 끝낸 선수는 처음부터 전체 랜덤으로 연다. 공유 링크로
+            // 왔으면 그 클립을 맨 앞에 둔다.
+            if (isCourseComplete(items, pSet)) {
+              const shared = new URLSearchParams(window.location.search).get('clip');
+              const order = mixFeedOrder(items, pSet).map((c: any) => c.clip_id as string);
+              if (shared && order.includes(shared)) {
+                order.splice(order.indexOf(shared), 1);
+                order.unshift(shared);
+              }
+              setMixIds(order);
+              firstId = order[0];
+            }
           }
 
           // 공유 링크(?clip=...) 유입 — 그 클립이 존재하면 쇼츠 탭에서 해당
@@ -1036,6 +1065,13 @@ export default function ShortsPage() {
     if (!front || !clip) return;
     const vId = getYoutubeId(clip.youtube_url);
     if (!vId) return;
+    // 플레이어가 아직 준비 전이면(홈에서 곧바로 시작을 누른 경우) 손대지 않는다.
+    // 예전엔 loadedVideoIdRef 만 바꿔 놓고 loadVideoById 에서 실패해, 준비된 뒤
+    // "같은 영상"으로 착각하고 엉뚱한 영상에서 재생했다. onReady 가 이어받는다.
+    if (typeof front.loadVideoById !== 'function') {
+      setPosterUrl(thumbUrl(vId));
+      return;
+    }
     const start = Number(clip.start_sec || 0);
     if (shuffleTestRef.current) switchProbeRef.current = { t0: performance.now(), sameVideo: loadedVideoIdRef.current === vId };
     try {
@@ -1378,6 +1414,8 @@ export default function ShortsPage() {
       if (!first || Date.now() < lockedUntil) return;
       if (first.clip_id === activePresetIdRef.current) return;
       lockedUntil = Date.now() + 600;
+      // 전체 랜덤은 같은 순서를 되풀이하지 않고 다시 섞어 잇는다
+      if (isMixFeedRef.current) { startMix(); return; }
       // 부드럽게 되감으면 중간 카드들을 스쳐 지나가며 전환이 연쇄한다 → 즉시 이동
       c.scrollTo({ top: 0, behavior: 'auto' });
       handlePresetTransition(first.clip_id);
@@ -1402,6 +1440,7 @@ export default function ShortsPage() {
       c.removeEventListener('touchend', onTouchEnd);
       c.removeEventListener('wheel', onWheel);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, feedClips, renderedClips]);
 
   // 탭 변경 시 정지 및 제어
@@ -1499,7 +1538,8 @@ export default function ShortsPage() {
           !!speakModeRef.current[clipId] &&
           !spokenDoneRef.current[clipId] &&
           !speakStageRef.current[clipId] &&
-          !isExpressionPassedInItsLevel(passedExprRef.current, clip)
+          // 전체 랜덤에서는 선수가 Speak 를 누른 장면이면 통과한 표현도 멈춘다
+          (isMixFeedRef.current || !isExpressionPassedInItsLevel(passedExprRef.current, clip))
         );
       },
       onAutoPause: () => {
@@ -1866,7 +1906,9 @@ export default function ShortsPage() {
         const lv = (clip.level || '').trim();
         if (lv) {
           const combined = new Set([...passedClips, clipId]);
-          if (isLevelCleared(clips, lv, combined)) {
+          // 이미 끝낸 스텝이면 축하하지 않는다 — 전체 랜덤에서는 통과한 표현도
+          // 다시 말할 수 있어, 이 검사가 없으면 맞힐 때마다 축하가 뜬다.
+          if (isLevelCleared(clips, lv, combined) && !isLevelCleared(clips, lv, passedClips)) {
             setCelebrateLevel(lv);
           }
         }
@@ -1986,6 +2028,7 @@ export default function ShortsPage() {
     if (!lv) return;
     const first = clipsOfLevel(clips, lv)[0];
     setCelebrateLevel(null);
+    setMixIds(null);
     setViewingLevel(lv);
     if (first) {
       activePresetIdRef.current = first.clip_id; // feedClips 교체 effect의 리셋 방지
@@ -1996,6 +2039,39 @@ export default function ShortsPage() {
       }, 120);
     }
   };
+  // 전체 랜덤 시작(또는 다시 섞기) — 들어올 때마다, 그리고 끝까지 볼 때마다 섞는다.
+  const startMix = () => {
+    // ref로 읽는다 — 플레이어 오류 콜백처럼 오래된 클로저에서도 불린다(goNextClip)
+    const order = mixFeedOrder(clipsRef.current, passedClipsRef.current, activePresetIdRef.current);
+    const first = order[0];
+    if (!first) return;
+    cancelAutoNext();
+    const apply = () => {
+      setGroupFeed(null);
+      setCategoryFilter('');
+      setCelebrateLevel(null);
+      setProgressOpen(false);
+      setMixIds(order.map((c: any) => c.clip_id));
+    };
+    if (activeTabRef.current === 'shorts') {
+      // 보던 중에 바꾼다. 새 순서를 먼저 그린 뒤 맨 위로 올려야, 섞인 카드가
+      // 잠깐 활성으로 잡혀 엉뚱한 영상이 재생되는 일이 없다.
+      flushSync(apply);
+      containerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+      handlePresetTransition(first.clip_id);
+      return;
+    }
+    apply();
+    activePresetIdRef.current = first.clip_id;   // feedClips 변경 effect의 리셋 방지
+    setActivePresetId(first.clip_id);
+    activeTabRef.current = 'shorts';
+    setActiveTab('shorts');
+    setTimeout(() => {
+      containerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+      activateClip(first.clip_id);
+    }, 120);
+  };
+
   // 일반 유저 시점 토글 — 피드가 통째로 바뀌므로 새 피드의 첫 클립으로
   // 다시 맞춰 준다. 안 그러면 지금 보던 클립이 새 피드에 없어 빈 화면이 된다.
   const togglePreviewAsUser = () => {
@@ -2003,6 +2079,7 @@ export default function ShortsPage() {
     try { localStorage.setItem(PREVIEW_AS_USER_KEY, next ? '1' : '0'); } catch (e) {}
     setPreviewAsUser(next);
     setCelebrateLevel(null);
+    setMixIds(null);
 
     // next=true  → 일반 유저 피드(현재 진행 레벨), next=false → 전체 피드
     const lv = viewingLevel || getCurrentLevel(clips, passedClips);
@@ -2031,6 +2108,8 @@ export default function ShortsPage() {
     // 경기는 지금의 쇼츠 피드 그대로 둔다 — S1부터 순서대로가 왕기초 원칙이고,
     // 레벨 게이트를 끄면 1주차 측정의 기준이 사라진다.
     if (key === 'pitch') {
+      // 모든 스텝을 끝냈으면 전체 랜덤으로 — 들어올 때마다 새로 섞는다.
+      if (courseComplete && !isPrivilegedFeed) { startMix(); return; }
       setGroupFeed(null);
       // 지금 학습 중인 스텝에서 시작한다(12/15) — 앞 스텝을 보러 갔다 왔거나
       // 스텝을 깼는데 "다음 스텝"을 안 누른 채 나갔어도, 들어올 때는 진행 중인
@@ -2116,6 +2195,7 @@ export default function ShortsPage() {
     // 단 scrollIntoView(smooth)로 되감으면 중간 카드를 전부 스쳐 지나가며
     // 전환이 연쇄하므로, 순환할 때만은 즉시 이동한다.
     if (list.length < 2) return;
+    if (isMixFeedRef.current) { startMix(); return; }
     const first = list[0];
     if (!first || first.clip_id === activePresetIdRef.current) return;
     containerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
@@ -2385,6 +2465,7 @@ export default function ShortsPage() {
                   <p className={styles.celebrateSub}>
                     표현 {members.length}개 전부 통과!
                     {nextUnlockedLevel ? ` ${levelLabel(nextUnlockedLevel, clips)}이 열렸어요` : ''}
+                    {!nextUnlockedLevel && courseComplete ? ' 모든 스텝을 끝냈어요' : ''}
                   </p>
                   {extraScenes > 0 && (
                     <p className={styles.celebrateScenes}>
@@ -2414,6 +2495,24 @@ export default function ShortsPage() {
                           onClick={goToNextLevel}
                         >
                           {levelLabel(nextUnlockedLevel, clips)} 시작 →
+                        </button>
+                      </>
+                    ) : courseComplete && !mixIds && !isPrivilegedFeed ? (
+                      <>
+                        <button
+                          type="button"
+                          className={styles.drillBtnGhost}
+                          onClick={() => setCelebrateLevel(null)}
+                        >
+                          이 스텝 더 보기
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.drillBtnPrimary}
+                          style={{ wordBreak: 'keep-all' }}
+                          onClick={startMix}
+                        >
+                          전체 랜덤으로 계속하기 →
                         </button>
                       </>
                     ) : (
@@ -2458,7 +2557,7 @@ export default function ShortsPage() {
             <div className={styles.presetBar}>
               <div className={styles.presetHeaderRow}>
                 {/* 이전 스텝으로 되돌아가기 — 지나온 표현을 다시 볼 길 */}
-                {!isPrivilegedFeed && prevUnlockedLevel && (
+                {!isPrivilegedFeed && !isMixFeed && prevUnlockedLevel && (
                   <button
                     type="button"
                     className={styles.levelBackChip}
@@ -2478,6 +2577,13 @@ export default function ShortsPage() {
                       </div>
                     );
                   }
+                  if (isMixFeed) {
+                    return (
+                      <div className={styles.levelProgressChip} style={{ cursor: 'default' }}>
+                        🔀 전체 랜덤 · {feedClips.length}개
+                      </div>
+                    );
+                  }
                   const curLv = activeLevel;
                   if (!curLv) return <div style={{ flex: 1 }} />;
                   // 이 레벨을 다 끝냈으면 진행률 대신 "다음 스텝" 버튼을 낸다.
@@ -2491,6 +2597,14 @@ export default function ShortsPage() {
                         onClick={goToNextLevel}
                       >
                         {levelLabel(nextUnlockedLevel, clips)} 시작 →
+                      </button>
+                    );
+                  }
+                  // 마지막 스텝까지 끝냈으면 이 자리가 전체 랜덤으로 가는 길이다
+                  if (courseComplete) {
+                    return (
+                      <button type="button" className={styles.levelJumpChip} onClick={startMix}>
+                        전체 랜덤 시작 →
                       </button>
                     );
                   }
@@ -2541,7 +2655,7 @@ export default function ShortsPage() {
 
               {/* 진행 칩을 누르면 펼쳐지는 이번 스텝의 표현 목록.
                   "몇 개 남았나"는 점이 답하고, "어느 것이 남았나"는 여기가 답한다. */}
-              {progressOpen && !isPrivilegedFeed && activeLevel && (
+              {progressOpen && !isPrivilegedFeed && !isMixFeed && activeLevel && (
                 <div className={styles.progPanel}>
                   {expressionsOfLevel(clips, activeLevel).map(g => {
                     const ok = isExpressionPassed(g, passedClips);
@@ -2748,7 +2862,7 @@ export default function ShortsPage() {
                           <div className={styles.belowFoot}>
                           <div className={styles.bottomSection}>
 
-                            {isSpeakable(clip) && speakMode[clip.clip_id] && !speakStage[clip.clip_id] && !isExpressionPassedInItsLevel(passedExprByLevel, clip) && (
+                            {isSpeakable(clip) && speakMode[clip.clip_id] && !speakStage[clip.clip_id] && (isMixFeed || !isExpressionPassedInItsLevel(passedExprByLevel, clip)) && (
                               <div className={styles.actionArea}>
                                 <div className={styles.speakHintText}>
                                   🎙️ 지정 시점에서 자동으로 멈추면 말하기가 시작됩니다
@@ -2765,7 +2879,7 @@ export default function ShortsPage() {
                             {isCurrentActive && !speakStage[clip.clip_id] && !speakMode[clip.clip_id] && (
                               !isSpeakable(clip) ? (
                                 <div className={styles.speakDoneChip}>🎧 듣기 전용</div>
-                              ) : isExpressionPassedInItsLevel(passedExprByLevel, clip) ? (
+                              ) : !isMixFeed && isExpressionPassedInItsLevel(passedExprByLevel, clip) ? (
                                 <div className={styles.speakDoneChip}>✓ 통과한 표현 · 듣기만</div>
                               ) : (
                                 <>
@@ -3280,8 +3394,8 @@ export default function ShortsPage() {
                     <div className={styles.myXpFill} style={{ width: `${levelPct}%` }} />
                   </div>
                   <div className={styles.myHint}>
-                    {levelTotal === 0
-                      ? '모든 표현을 완료했어요!'
+                    {levelTotal === 0 || courseComplete
+                      ? '모든 스텝을 끝냈어요! 이제 전체 장면이 랜덤으로 나와요'
                       : remainInLevel > 0
                         ? `다음 스텝까지 ${remainInLevel}개 표현 남았어요`
                         : '이 스텝 완료! 다음 스텝으로 이동합니다'}

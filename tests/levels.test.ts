@@ -17,7 +17,7 @@ import {
   levelRank, levelLabel, sortClipsByLevel, getLevels, clipsOfLevel,
   expressionsOfLevel, levelProgress, isLevelCleared, getUnlockedLevels,
   getCurrentLevel, stageKeyOf, levelsOfStage, expressionKeyOf,
-  passedExpressionKeysByLevel, isExpressionPassedInItsLevel, isReviewExpression, type LevelClip,
+  passedExpressionKeysByLevel, isExpressionPassedInItsLevel, isReviewExpression, isCourseComplete, mixFeedOrder, type LevelClip,
 } from '../src/lib/levels.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -471,4 +471,42 @@ test('장면 번호가 달라도 한 표현으로 묶인다 — 도장판 칸은
 test('번호가 같으면 예전처럼 시트 행 순서를 따른다', () => {
   const clips = [mk('m1', 'Man on!', '1-10', 10), mk('m2', 'Man on!', '1-10', 10), mk('t1', 'Time!', '1-10', 20)];
   assert.deepEqual(sortClipsByLevel(clips).map(c => c.clip_id), ['m1', 't1', 'm2']);
+});
+
+// ── 전체 랜덤 (모든 스텝을 끝낸 뒤) ───────────────────────────
+const COURSE: LevelClip[] = [
+  { clip_id: 'a1', target_phrase: 'Man on!', level: '1-1', level_order: 1 },
+  { clip_id: 'a2', target_phrase: 'Man on!', level: '1-1', level_order: 2 },
+  { clip_id: 'b1', target_phrase: 'Turn!', level: '1-1', level_order: 3 },
+  { clip_id: 'e1', target_phrase: 'Well done!', level: 'ENC', level_order: 1 },
+  { clip_id: 'r1', target_phrase: 'Ref!', level: 'REF', level_order: 1 },
+];
+const ids = (cs: LevelClip[]) => cs.map(c => c.clip_id);
+
+test('isCourseComplete: 마지막 스텝까지 끝내야 참', () => {
+  assert.equal(isCourseComplete([], new Set()), false);
+  assert.equal(isCourseComplete(COURSE, new Set(['a1', 'b1', 'e1'])), false);
+  assert.equal(isCourseComplete(COURSE, new Set(['a1', 'b1', 'e1', 'r1'])), true);
+});
+
+test('isCourseComplete: 앞 스텝에 새 표현이 들어와도 끝낸 선수를 되돌려 보내지 않는다', () => {
+  const added = [...COURSE, { clip_id: 'n1', target_phrase: 'Switch!', level: '1-1', level_order: 9 }];
+  const passed = new Set(['a1', 'b1', 'e1', 'r1']);
+  assert.equal(isCourseComplete(added, passed), true);
+  for (let i = 0; i < 30; i++) assert.equal(mixFeedOrder(added, passed)[0].clip_id, 'n1'); // 새 표현부터
+});
+
+test('mixFeedOrder: 전 장면이 한 번씩, 순서는 매번 바뀌고, 방금 본 클립으로 시작하지 않는다', () => {
+  const passed = new Set(LIVE.map(c => c.clip_id));
+  const before = ids(LIVE);
+  const seen = new Set<string>();
+  for (let i = 0; i < 20; i++) {
+    const order = ids(mixFeedOrder(LIVE, passed, before[0]));
+    assert.deepEqual([...order].sort(), [...before].sort());
+    assert.notEqual(order[0], before[0]);
+    seen.add(order.join());
+  }
+  assert.ok(seen.size > 1);
+  assert.deepEqual(ids(LIVE), before); // 원본은 그대로
+  assert.deepEqual(ids(mixFeedOrder([COURSE[0]], passed, 'a1')), ['a1']); // 한 장뿐이면 어쩔 수 없다
 });

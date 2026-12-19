@@ -308,6 +308,34 @@ export function getCurrentLevel(clips: LevelClip[], passedIds: Set<string>): str
   return unlocked.length > 0 ? unlocked[unlocked.length - 1] : null;
 }
 
+/**
+ * 모든 스텝을 끝냈는가 — 마지막 레벨까지 클리어했으면 참.
+ *
+ * 앞 스텝에 나중에 표현이 추가돼도 다시 거짓이 되지 않는다(getUnlockedLevels 와
+ * 같은 생각 — 끝낸 사람을 되돌려 보내지 않는다). 새로 들어온 표현은 mixFeedOrder
+ * 가 맨 앞에 놓아 준다.
+ */
+export function isCourseComplete(clips: LevelClip[], passedIds: Set<string>): boolean {
+  const levels = getLevels(clips);
+  return levels.length > 0 && isLevelCleared(clips, levels[levels.length - 1], passedIds);
+}
+
+/**
+ * 전체 랜덤 피드의 순서 — 모든 스텝을 끝낸 뒤 전 장면을 섞어 이어 본다.
+ * 아직 통과 안 한 표현(나중에 추가된 콘텐츠)이 있으면 그것부터 나온다.
+ * avoidFirst: 방금 본 클립. 다시 섞을 때 같은 장면이 연달아 나오지 않게 한다.
+ */
+export function mixFeedOrder<T extends LevelClip>(
+  clips: T[], passedIds: Set<string>, avoidFirst?: string,
+): T[] {
+  const byLevel = passedExpressionKeysByLevel(clips, passedIds);
+  const fresh = shuffle(clips.filter(c => !isExpressionPassedInItsLevel(byLevel, c)));
+  const seen = shuffle(clips.filter(c => isExpressionPassedInItsLevel(byLevel, c)));
+  const out = [...fresh, ...seen];
+  if (avoidFirst && out.length > 1 && out[0].clip_id === avoidFirst) [out[0], out[1]] = [out[1], out[0]];
+  return out;
+}
+
 /** 챌린지 5문항 선정: 해금 레벨 내 미완료 우선 → 완료 표현으로 채움 (각 그룹 셔플) */
 export function pickDrillItems<T extends LevelClip>(
   clips: T[],
